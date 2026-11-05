@@ -5,6 +5,7 @@ on:
     branches: [ "main" ]
     paths:
       - "reference/base.apk"
+      - ".github/workflows/decompile-reference.yml"
   workflow_dispatch:
 
 permissions:
@@ -34,10 +35,28 @@ jobs:
           unzip -q jadx.zip -d jadx
           echo "JADX_PATH=$(find "$PWD/jadx" -type f -name jadx -perm -u+x | head -n 1)" >> "$GITHUB_ENV"
 
-      - name: Decompile APK
+      - name: Decompile APK (keep partial output when JADX reports method errors)
+        shell: bash
         run: |
-          mkdir -p output
+          set +e
+          mkdir -p output/decompiled
           "$JADX_PATH" --show-bad-code --deobf -d output/decompiled reference/base.apk
+          JADX_EXIT=$?
+          set -e
+
+          if [ ! -d output/decompiled ] || [ -z "$(find output/decompiled -type f -print -quit)" ]; then
+            echo "::error::JADX produced no output files."
+            exit 1
+          fi
+
+          if [ "$JADX_EXIT" -eq 3 ]; then
+            echo "::warning::JADX produced partial decompiled output with method errors. Uploading it for inspection."
+          elif [ "$JADX_EXIT" -ne 0 ]; then
+            echo "::error::JADX failed with exit code $JADX_EXIT."
+            exit "$JADX_EXIT"
+          else
+            echo "JADX completed without reported method errors."
+          fi
 
       - name: Save decompiled files as artifact
         uses: actions/upload-artifact@v4
