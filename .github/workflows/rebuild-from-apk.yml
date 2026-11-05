@@ -66,6 +66,14 @@ jobs:
         with:
           packages: 'build-tools;35.0.0'
 
+      - name: Verify standalone package and app label
+        shell: bash
+        run: |
+          set -euo pipefail
+          BADGING="$(\"$ANDROID_HOME/build-tools/35.0.0/aapt\" dump badging M-Cast-unsigned.apk)"
+          echo "$BADGING" | grep -F "package: name='com.mcast.app'"
+          echo "$BADGING" | grep -F "application-label:'M Cast'"
+
       - name: Align and sign APK
         shell: bash
         run: |
