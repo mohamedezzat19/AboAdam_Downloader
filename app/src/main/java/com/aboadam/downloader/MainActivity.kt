@@ -68,7 +68,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showAccessSettings() {
         val prefs = getSharedPreferences("downloader_private_settings", MODE_PRIVATE)
-        val cookiesFile = File(filesDir, "cookies.txt")
+        val cookiesFile = File(noBackupFilesDir, "cookies.txt")
         val cookies = EditText(this).apply {
             minLines = 5
             maxLines = 9

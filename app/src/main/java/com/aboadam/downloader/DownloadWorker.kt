@@ -21,7 +21,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
-        DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=$url =====")
+        DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
         return try {
             val output = runDownloaderEngine(url, mode) { progress ->
                 setForegroundAsync(createForegroundInfo(progress, "جاري التحميل ($progress%)"))
@@ -46,7 +46,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         DownloadDiagnostics.write(context, "ENGINE_INIT success ytDlpVersion=${YoutubeDL.versionName(context)} ffmpeg=initialized")
 
         val prefs = context.getSharedPreferences("downloader_private_settings", Context.MODE_PRIVATE)
-        val cookies = File(context.filesDir, "cookies.txt")
+        val cookies = File(context.noBackupFilesDir, "cookies.txt")
         val headers = prefs.getString("http_headers", "").orEmpty()
         fun applyAccessOptions(request: YoutubeDLRequest) {
             if (cookies.exists() && cookies.length() > 0) request.addOption("--cookies", cookies.absolutePath)
