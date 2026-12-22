@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">أبو آدم Downloader</string>
+    <string name="url_hint">الصق رابط الفيديو أو الصوت هنا</string>
+    <string name="mode_video">فيديو (MP4)</string>
+    <string name="mode_mp3">صوت (MP3)</string>
+    <string name="btn_download">بدء التحميل</string>
+    <string name="err_empty_url">اكتب رابط صحيح الأول</string>
+    <string name="queued_msg">تمت إضافة الرابط لقائمة التحميل</string>
+</resources>
