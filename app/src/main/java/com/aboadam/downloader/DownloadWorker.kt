@@ -4,6 +4,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
+import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -101,7 +102,17 @@ class DownloadWorker(
             .setProgress(100, progress, progress == 0)
             .setOngoing(true)
             .build()
-        return ForegroundInfo(1001, notification)
+        // Android 14+ requires an explicit foreground-service type in the
+        // ForegroundInfo itself; the manifest declaration alone is not enough.
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(
+                1001,
+                notification,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+            )
+        } else {
+            ForegroundInfo(1001, notification)
+        }
     }
 
     companion object {
