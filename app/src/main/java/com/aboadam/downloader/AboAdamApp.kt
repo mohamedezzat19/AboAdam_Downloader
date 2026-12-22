@@ -1,13 +1,12 @@
 package com.aboadam.downloader
 
 import android.app.Application
-import com.yausername.ffmpeg.FFmpeg
-import com.yausername.youtubedl_android.YoutubeDL
 
-class AboAdamApp : Application() {
-    override fun onCreate() {
-        super.onCreate()
-        YoutubeDL.getInstance().init(this)
-        FFmpeg.getInstance().init(this)
-    }
-}
+/**
+ * Keep Application startup lightweight.
+ *
+ * Native downloader engines are initialized lazily only when the user starts
+ * a download or explicitly requests an engine update. A native initialization
+ * problem must never prevent the launcher activity from opening.
+ */
+class AboAdamApp : Application()
