@@ -43,12 +43,23 @@ class DownloadWorker(
         onProgress: (Int) -> Unit
     ): File {
         val ext = if (mode == "mp3") "mp3" else "mp4"
-        val outFile = File(applicationContext.cacheDir, "aboadam_${System.currentTimeMillis()}.$ext")
-        onProgress(50)
-        // TODO: Replace with yt-dlp + FFmpeg execution writing to outFile
-        outFile.writeBytes(url.toByteArray())
-        onProgress(100)
-        return outFile
+        val outDir = File(applicationContext.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
+        val request = com.yausername.youtubedl_android.YoutubeDLRequest(url).apply {
+            addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
+            if (mode == "mp3") {
+                addOption("-x")
+                addOption("--audio-format", "mp3")
+                addOption("--audio-quality", "0")
+            } else {
+                addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
+                addOption("--merge-output-format", "mp4")
+            }
+        }
+        com.yausername.youtubedl_android.YoutubeDL.getInstance().execute(request) { progress, _, _ ->
+            onProgress(progress.toInt().coerceIn(0, 100))
+        }
+        return outDir.listFiles()?.maxByOrNull { it.lastModified() }
+            ?: error("No output file generated")
     }
 
     private fun saveToDownloads(source: File, mimeType: String) {
