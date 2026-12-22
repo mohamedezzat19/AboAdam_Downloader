@@ -12,6 +12,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
@@ -87,6 +88,28 @@ class MainActivity : AppCompatActivity() {
             .setInputData(input)
             .build()
         WorkManager.getInstance(this).enqueue(request)
+        WorkManager.getInstance(this)
+            .getWorkInfoByIdLiveData(request.id)
+            .observe(this) { info ->
+                info ?: return@observe
+                when (info.state) {
+                    WorkInfo.State.SUCCEEDED -> {
+                        Toast.makeText(
+                            this,
+                            "تم التحميل وحفظ الملف في Downloads/AboAdamDownloader",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    WorkInfo.State.FAILED -> {
+                        Toast.makeText(
+                            this,
+                            "فشل التحميل، جرّب رابط تاني أو راجع الاتصال",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    else -> Unit
+                }
+            }
         Toast.makeText(this, getString(R.string.queued_msg), Toast.LENGTH_SHORT).show()
     }
 }
