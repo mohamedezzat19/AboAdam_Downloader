@@ -85,8 +85,9 @@ class MainActivity : AppCompatActivity() {
     private fun updateYtDlpEngine() {
         Thread {
             try {
-                val status = com.yausername.youtubedl_android.YoutubeDL.getInstance()
-                    .updateYoutubeDL(applicationContext)
+                val youtubeDL = com.yausername.youtubedl_android.YoutubeDL.getInstance()
+                youtubeDL.init(applicationContext)
+                val status = youtubeDL.updateYoutubeDL(applicationContext)
                 runOnUiThread {
                     val msg = when (status) {
                         com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE -> "تم تحديث محرك yt-dlp بنجاح"
