@@ -19,7 +19,7 @@ import com.google.android.material.textfield.TextInputEditText
 
 class MainActivity : AppCompatActivity() {
     private var pendingUrl: String? = null
-    private var pendingMode: String = DownloadWorker.MODE_VIDEO
+    private var pendingMode: String = MODE_VIDEO
 
     private val requestNotificationPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -58,9 +58,9 @@ class MainActivity : AppCompatActivity() {
                 return@setOnClickListener
             }
             val mode = if (rgMode.checkedRadioButtonId == R.id.rbMp3) {
-                DownloadWorker.MODE_MP3
+                MODE_MP3
             } else {
-                DownloadWorker.MODE_VIDEO
+                MODE_VIDEO
             }
             startDownloadWithNotificationCheck(url, mode)
         }
@@ -135,5 +135,10 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         Toast.makeText(this, getString(R.string.queued_msg), Toast.LENGTH_SHORT).show()
+    }
+
+    companion object {
+        const val MODE_VIDEO = "video"
+        const val MODE_MP3 = "mp3"
     }
 }
