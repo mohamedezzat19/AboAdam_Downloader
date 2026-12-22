@@ -43,6 +43,9 @@ class MainActivity : AppCompatActivity() {
         val etUrl = findViewById<TextInputEditText>(R.id.etUrl)
         val rgMode = findViewById<RadioGroup>(R.id.rgMode)
         val btnDownload = findViewById<MaterialButton>(R.id.btnDownload)
+        val btnUpdateEngine = findViewById<MaterialButton>(R.id.btnUpdateEngine)
+
+        btnUpdateEngine.setOnClickListener { updateYtDlpEngine() }
 
         if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
             intent.getStringExtra(Intent.EXTRA_TEXT)?.let { etUrl.setText(it.trim()) }
@@ -77,6 +80,27 @@ class MainActivity : AppCompatActivity() {
             }
         }
         enqueueDownload(url, mode)
+    }
+
+    private fun updateYtDlpEngine() {
+        Thread {
+            try {
+                val status = com.yausername.youtubedl_android.YoutubeDL.getInstance()
+                    .updateYoutubeDL(applicationContext)
+                runOnUiThread {
+                    val msg = when (status) {
+                        com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.DONE -> "تم تحديث محرك yt-dlp بنجاح"
+                        com.yausername.youtubedl_android.YoutubeDL.UpdateStatus.ALREADY_UP_TO_DATE -> "المحرك محدّث بالفعل"
+                        else -> "تعذر تحديث المحرك دلوقتي"
+                    }
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+                }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "حصل خطأ أثناء تحديث المحرك", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun enqueueDownload(url: String, mode: String) {
