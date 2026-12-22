@@ -44,6 +44,10 @@ class DownloadWorker(
     ): File {
         val ext = if (mode == "mp3") "mp3" else "mp4"
         val outDir = File(applicationContext.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
+        // Initialize native engines on demand, not during application startup.
+        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(applicationContext)
+        com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
+
         val request = com.yausername.youtubedl_android.YoutubeDLRequest(url).apply {
             addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
             if (mode == "mp3") {
