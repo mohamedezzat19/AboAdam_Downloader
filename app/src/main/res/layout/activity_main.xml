@@ -8,7 +8,6 @@
     <com.google.android.material.textfield.TextInputLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content">
-
         <com.google.android.material.textfield.TextInputEditText
             android:id="@+id/etUrl"
             android:layout_width="match_parent"
@@ -23,14 +22,12 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="16dp"
         android:orientation="horizontal">
-
         <RadioButton
             android:id="@+id/rbVideo"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:checked="true"
             android:text="@string/mode_video" />
-
         <RadioButton
             android:id="@+id/rbMp3"
             android:layout_width="wrap_content"
@@ -45,7 +42,20 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="20dp"
         android:text="@string/btn_download" />
-
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnAccessSettings"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="Cookies / Headers" />
+    <com.google.android.material.button.MaterialButton
+        android:id="@+id/btnDiagnostics"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="سجل التشخيص (stdout / stderr)" />
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnUpdateEngine"
         style="@style/Widget.MaterialComponents.Button.OutlinedButton"
@@ -53,5 +63,4 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="8dp"
         android:text="تحديث محرك yt-dlp" />
-
 </LinearLayout>

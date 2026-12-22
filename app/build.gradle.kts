@@ -9,16 +9,11 @@ android {
         applicationId = "com.aboadam.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.1.1"
+        versionCode = 4
+        versionName = "1.1.2"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
-    // Keep native libraries extracted on disk for bundled Python/yt-dlp runtime loaders.
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildTypes {
         release {
             isMinifyEnabled = false

@@ -12,45 +12,63 @@ import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLRequest
 import java.io.File
 
-class DownloadWorker(
-    appContext: Context,
-    params: WorkerParameters
-) : CoroutineWorker(appContext, params) {
-
+class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
-
-        setForeground(createForegroundInfo(0, "جاري التحضير..."))
-
+        setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
+        DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=$url =====")
         return try {
-            val tempFile = runDownloaderEngine(url, mode) { progress ->
+            val output = runDownloaderEngine(url, mode) { progress ->
                 setForegroundAsync(createForegroundInfo(progress, "جاري التحميل ($progress%)"))
             }
-            val mime = if (mode == "mp3") "audio/mpeg" else "video/mp4"
-            saveToDownloads(tempFile, mime)
-            tempFile.delete()
+            saveToDownloads(output, if (mode == "mp3") "audio/mpeg" else "video/mp4")
+            DownloadDiagnostics.write(applicationContext, "SAVE SUCCESS file=${output.name} bytes=${output.length()}")
+            output.delete()
             Result.success()
-        } catch (_: Exception) {
-            Result.retry()
+        } catch (e: Exception) {
+            DownloadDiagnostics.write(applicationContext, "JOB FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
+            Result.failure()
         }
     }
 
-    private fun runDownloaderEngine(
-        url: String,
-        mode: String,
-        onProgress: (Int) -> Unit
-    ): File {
-        val ext = if (mode == "mp3") "mp3" else "mp4"
-        val outDir = File(applicationContext.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
-        // Initialize native engines on demand, not during application startup.
-        com.yausername.youtubedl_android.YoutubeDL.getInstance().init(applicationContext)
-        com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
+    private fun runDownloaderEngine(url: String, mode: String, onProgress: (Int) -> Unit): File {
+        val context = applicationContext
+        val outDir = File(context.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
+        val youtubeDL = YoutubeDL.getInstance()
+        DownloadDiagnostics.write(context, "ENGINE_INIT begin")
+        youtubeDL.init(context)
+        com.yausername.ffmpeg.FFmpeg.getInstance().init(context)
+        DownloadDiagnostics.write(context, "ENGINE_INIT success ytDlpVersion=${YoutubeDL.versionName(context)} ffmpeg=initialized")
 
-        val request = com.yausername.youtubedl_android.YoutubeDLRequest(url).apply {
+        val prefs = context.getSharedPreferences("downloader_private_settings", Context.MODE_PRIVATE)
+        val cookies = File(context.filesDir, "cookies.txt")
+        val headers = prefs.getString("http_headers", "").orEmpty()
+        fun applyAccessOptions(request: YoutubeDLRequest) {
+            if (cookies.exists() && cookies.length() > 0) request.addOption("--cookies", cookies.absolutePath)
+            headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }.forEach {
+                request.addOption("--add-headers", it)
+            }
+        }
+
+        DownloadDiagnostics.write(context, "GET_INFO begin")
+        val infoRequest = YoutubeDLRequest(url).apply { applyAccessOptions(this) }
+        val info = try {
+            youtubeDL.getInfo(infoRequest)
+        } catch (e: Exception) {
+            DownloadDiagnostics.write(context, "GET_INFO FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
+            throw e
+        }
+        DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} duration=${info.duration}")
+
+        val ext = if (mode == "mp3") "mp3" else "mp4"
+        val request = YoutubeDLRequest(url).apply {
             addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
+            applyAccessOptions(this)
             if (mode == "mp3") {
                 addOption("-x")
                 addOption("--audio-format", "mp3")
@@ -60,11 +78,20 @@ class DownloadWorker(
                 addOption("--merge-output-format", "mp4")
             }
         }
-        com.yausername.youtubedl_android.YoutubeDL.getInstance().execute(request) { progress, _, _ ->
-            onProgress(progress.toInt().coerceIn(0, 100))
+        DownloadDiagnostics.write(context, "EXECUTE begin mode=$mode")
+        val response = try {
+            youtubeDL.execute(request) { progress, eta, line ->
+                if (line.isNotBlank()) DownloadDiagnostics.write(context, "YT_DLP_STDOUT $line")
+                onProgress(progress.toInt().coerceIn(0, 100))
+            }
+        } catch (e: Exception) {
+            DownloadDiagnostics.write(context, "EXECUTE FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
+            throw e
         }
-        return outDir.listFiles()?.maxByOrNull { it.lastModified() }
-            ?: error("No output file generated")
+        DownloadDiagnostics.write(context, "EXECUTE EXIT exitCode=${response.exitCode} elapsedMs=${response.elapsedTime}")
+        DownloadDiagnostics.write(context, "YT_DLP_STDOUT_FULL\\n${response.out}")
+        DownloadDiagnostics.write(context, "YT_DLP_STDERR_FULL\\n${response.err}")
+        return outDir.listFiles()?.maxByOrNull { it.lastModified() } ?: error("No output file generated; yt-dlp exited ${response.exitCode}")
     }
 
     private fun saveToDownloads(source: File, mimeType: String) {
@@ -77,10 +104,9 @@ class DownloadWorker(
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return
-        resolver.openOutputStream(uri)?.use { out ->
-            source.inputStream().use { it.copyTo(out) }
-        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore insert returned null")
+        resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
+            ?: error("Could not open output stream for Downloads")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             values.clear()
             values.put(MediaStore.Downloads.IS_PENDING, 0)
@@ -91,28 +117,18 @@ class DownloadWorker(
     private fun createForegroundInfo(progress: Int, text: String): ForegroundInfo {
         val channelId = "aboadam_downloads"
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(channelId, "Downloads", NotificationManager.IMPORTANCE_LOW)
-            manager.createNotificationChannel(channel)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) manager.createNotificationChannel(
+            NotificationChannel(channelId, "Downloads", NotificationManager.IMPORTANCE_LOW)
+        )
         val notification = NotificationCompat.Builder(applicationContext, channelId)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle("أبو آدم Downloader")
             .setContentText(text)
             .setProgress(100, progress, progress == 0)
-            .setOngoing(true)
-            .build()
-        // Android 14+ requires an explicit foreground-service type in the
-        // ForegroundInfo itself; the manifest declaration alone is not enough.
+            .setOngoing(true).build()
         return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(
-                1001,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            )
-        } else {
-            ForegroundInfo(1001, notification)
-        }
+            ForegroundInfo(1001, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else ForegroundInfo(1001, notification)
     }
 
     companion object {
