@@ -17,15 +17,27 @@ import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 
 class MainActivity : AppCompatActivity() {
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    private var pendingUrl: String? = null
+    private var pendingMode: String = DownloadWorker.MODE_VIDEO
+
+    private val requestNotificationPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (!granted) {
+                Toast.makeText(
+                    this,
+                    "بدون إذن الإشعارات، شريط تقدم التحميل في الخلفية مش هيظهر.",
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+            pendingUrl?.let { url ->
+                enqueueDownload(url, pendingMode)
+                pendingUrl = null
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
 
         val etUrl = findViewById<TextInputEditText>(R.id.etUrl)
         val rgMode = findViewById<RadioGroup>(R.id.rgMode)
@@ -41,14 +53,40 @@ class MainActivity : AppCompatActivity() {
                 Toast.makeText(this, getString(R.string.err_empty_url), Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            val mode = if (rgMode.checkedRadioButtonId == R.id.rbMp3) DownloadWorker.MODE_MP3 else DownloadWorker.MODE_VIDEO
-            val input = Data.Builder()
-                .putString(DownloadWorker.KEY_URL, url)
-                .putString(DownloadWorker.KEY_MODE, mode)
-                .build()
-            val request = OneTimeWorkRequestBuilder<DownloadWorker>().setInputData(input).build()
-            WorkManager.getInstance(this).enqueue(request)
-            Toast.makeText(this, getString(R.string.queued_msg), Toast.LENGTH_SHORT).show()
+            val mode = if (rgMode.checkedRadioButtonId == R.id.rbMp3) {
+                DownloadWorker.MODE_MP3
+            } else {
+                DownloadWorker.MODE_VIDEO
+            }
+            startDownloadWithNotificationCheck(url, mode)
         }
+    }
+
+    private fun startDownloadWithNotificationCheck(url: String, mode: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val permission = Manifest.permission.POST_NOTIFICATIONS
+            val granted = ContextCompat.checkSelfPermission(this, permission) ==
+                PackageManager.PERMISSION_GRANTED
+
+            if (!granted) {
+                pendingUrl = url
+                pendingMode = mode
+                requestNotificationPermission.launch(permission)
+                return
+            }
+        }
+        enqueueDownload(url, mode)
+    }
+
+    private fun enqueueDownload(url: String, mode: String) {
+        val input = Data.Builder()
+            .putString(DownloadWorker.KEY_URL, url)
+            .putString(DownloadWorker.KEY_MODE, mode)
+            .build()
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(input)
+            .build()
+        WorkManager.getInstance(this).enqueue(request)
+        Toast.makeText(this, getString(R.string.queued_msg), Toast.LENGTH_SHORT).show()
     }
 }
