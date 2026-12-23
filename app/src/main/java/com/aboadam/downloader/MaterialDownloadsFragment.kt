@@ -24,7 +24,7 @@ class MaterialDownloadsFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val ctx = requireContext()
-        val scroll = ScrollView(ctx).apply { fillViewport = true }
+        val scroll = ScrollView(ctx).apply { isFillViewport = true }
         val root = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(14), dp(18), dp(24))
