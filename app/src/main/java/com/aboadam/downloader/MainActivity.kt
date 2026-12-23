@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
         nav.selectedItemId = TAB_HOME
     }
 
-    fun previewFormats(url: String, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null, showSheet: Boolean = true) {
+    fun previewFormats(url: String, showSheet: Boolean = true, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null) {
         if (showSheet) Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
