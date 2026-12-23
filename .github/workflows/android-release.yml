@@ -47,6 +47,30 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.jks"
           test -s "$RUNNER_TEMP/signing/release.jks"
 
+      - name: Resolve signing key alias
+        shell: bash
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/signing/release.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          mapfile -t aliases < <(keytool -list -keystore "$KEYSTORE_PATH" -storepass "$KEYSTORE_PASSWORD" 2>/dev/null | awk -F, '/PrivateKeyEntry/ {gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1); print $1}')
+          if [ "${#aliases[@]}" -eq 0 ]; then
+            echo "::error::No private-key entry found in the restored keystore."
+            exit 1
+          fi
+          if printf '%s\\n' "${aliases[@]}" | grep -Fxq -- "$KEY_ALIAS"; then
+            echo "Configured KEY_ALIAS matches a private-key entry."
+          elif [ "${#aliases[@]}" -eq 1 ]; then
+            echo "::warning::Configured KEY_ALIAS did not match. Using the only private-key alias found in the keystore."
+            echo "KEY_ALIAS=${aliases[0]}" >> "$GITHUB_ENV"
+          else
+            echo "::error::KEY_ALIAS does not match. Available private-key aliases:"
+            printf ' - %s\\n' "${aliases[@]}"
+            exit 1
+          fi
+
       - name: Build signed Release APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/signing/release.jks
