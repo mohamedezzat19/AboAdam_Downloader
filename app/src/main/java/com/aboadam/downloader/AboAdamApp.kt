@@ -9,4 +9,9 @@ import android.app.Application
  * a download or explicitly requests an engine update. A native initialization
  * problem must never prevent the launcher activity from opening.
  */
-class AboAdamApp : Application()
+class AboAdamApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        com.google.android.material.color.DynamicColors.applyToActivitiesIfAvailable(this)
+    }
+}
