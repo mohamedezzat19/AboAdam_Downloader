@@ -252,7 +252,7 @@ class MaterialHomeFragment : Fragment() {
                 playerController?.loadStream(previewVideoUrl, previewAudioUrl)
             }
             if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode -> host.startDownload(url, mode, format) }
-        }, showSheet = false)
+        })
     }
 
     override fun onPause() {
