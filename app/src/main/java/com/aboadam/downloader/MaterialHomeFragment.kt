@@ -215,11 +215,13 @@ class MaterialHomeFragment : Fragment() {
         com.aboadam.downloader.ui.DownloadOptionsBottomSheet.show(
             requireContext(),
             info.title.orEmpty().ifBlank { "تخصيص التنزيل" },
+            info.uploader.orEmpty(),
+            "/Download/AboAdamDownloader",
             videos,
             audios,
             initialTab
-        ) { format, mode ->
-            (activity as? MainActivity)?.startDownload(url, mode, format)
+        ) { format, mode, options ->
+            (activity as? MainActivity)?.startDownload(url, mode, format, options)
         }
     }
 
