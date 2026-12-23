@@ -43,7 +43,12 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
             HistoryStore.add(applicationContext, output.name, savedUri.toString(), mime, output.length())
             DownloadDiagnostics.write(applicationContext, "SAVE SUCCESS uri=$savedUri file=${output.name} bytes=${output.length()}")
             output.delete()
-            Result.success(Data.Builder().putString(KEY_RESULT_URI, savedUri.toString()).build())
+            showCompletedNotification(output.name, savedUri, mime)
+            Result.success(Data.Builder()
+                .putString(KEY_RESULT_URI, savedUri.toString())
+                .putString(KEY_RESULT_NAME, output.name)
+                .putString(KEY_RESULT_MIME, mime)
+                .build())
         } catch (e: Exception) {
             DownloadDiagnostics.write(applicationContext, "JOB FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
             Result.failure()
@@ -144,6 +149,60 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         }
     }
 
+    private fun showCompletedNotification(fileName: String, uri: Uri, mime: String) {
+        val context = applicationContext
+        val channelId = "aboadam_download_complete_v2"
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(channelId, "اكتمال التحميل", NotificationManager.IMPORTANCE_HIGH).apply {
+                    description = "إشعار منبثق عند اكتمال تنزيل الفيديو أو الصوت"
+                    enableVibration(true)
+                }
+            )
+        }
+
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= 23) android.app.PendingIntent.FLAG_IMMUTABLE else 0)
+        val openIntent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mime)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = android.content.ClipData.newUri(context.contentResolver, fileName, uri)
+        }
+        val openPending = android.app.PendingIntent.getActivity(
+            context, (id.hashCode() xor 0x4101), openIntent, flags
+        )
+
+        val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = mime
+            putExtra(android.content.Intent.EXTRA_STREAM, uri)
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            clipData = android.content.ClipData.newUri(context.contentResolver, fileName, uri)
+        }
+        val chooser = android.content.Intent.createChooser(shareIntent, "مشاركة $fileName").apply {
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val sharePending = android.app.PendingIntent.getActivity(
+            context, (id.hashCode() xor 0x4102), chooser, flags
+        )
+
+        val notification = NotificationCompat.Builder(context, channelId)
+            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setContentTitle("اكتمل التحميل")
+            .setContentText(fileName)
+            .setStyle(NotificationCompat.BigTextStyle().bigText("$fileName جاهز الآن. يمكنك فتحه أو مشاركته."))
+            .setContentIntent(openPending)
+            .addAction(android.R.drawable.ic_menu_view, "فتح", openPending)
+            .addAction(android.R.drawable.ic_menu_share, "مشاركة", sharePending)
+            .setAutoCancel(true)
+            .setOnlyAlertOnce(false)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        androidx.core.app.NotificationManagerCompat.from(context)
+            .notify(20_000 + (id.hashCode() and 0x3FFF), notification)
+    }
+
     private fun createForegroundInfo(progress: Int, text: String): ForegroundInfo {
         val channelId = "aboadam_downloads"
         val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
@@ -167,6 +226,8 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         const val KEY_FORMAT = "format"
         const val KEY_EXTRA_OPTIONS = "extra_options"
         const val KEY_RESULT_URI = "result_uri"
+        const val KEY_RESULT_NAME = "result_name"
+        const val KEY_RESULT_MIME = "result_mime"
         const val TAG_DOWNLOAD = "aboadam_download"
     }
 }
