@@ -184,21 +184,26 @@ class MainActivity : AppCompatActivity() {
                 var lastError: Exception? = null
                 // A transient closed-process-stream error can occur while the embedded engine
                 // is starting or refreshing. Recreate the request and retry once.
-                repeat(2) { attempt ->
-                    if (info == null) {
-                        try {
-                            val retryRequest = com.yausername.youtubedl_android.YoutubeDLRequest(url)
-                            PlatformConfig.applyTo(retryRequest, url, context, includeDownloadDefaults = false)
-                            headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
-                                .forEach { retryRequest.addOption("--add-headers", it) }
-                            DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1}")
-                            info = YoutubeDL.getInstance().getInfo(retryRequest)
-                        } catch (failure: Exception) {
-                            lastError = failure
-                            DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1} failed=${failure.javaClass.simpleName}: ${failure.message}")
-                            if (attempt == 0 && failure.message.orEmpty().contains("closed file", ignoreCase = true)) {
-                                Thread.sleep(500)
-                            }
+                for (attempt in 0 until 2) {
+                    if (info != null) break
+                    try {
+                        val retryRequest = com.yausername.youtubedl_android.YoutubeDLRequest(url)
+                        PlatformConfig.applyTo(retryRequest, url, context, includeDownloadDefaults = false)
+                        headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
+                            .forEach { retryRequest.addOption("--add-headers", it) }
+                        DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1}")
+                        info = YoutubeDL.getInstance().getInfo(retryRequest)
+                    } catch (failure: Exception) {
+                        lastError = failure
+                        val message = failure.message.orEmpty()
+                        DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1} failed=${failure.javaClass.simpleName}: $message")
+                        // Retry only a transient embedded-process stream failure. Repeating
+                        // a deterministic missing-impersonation error cannot make TikTok work.
+                        val transientClosedStream = message.contains("closed file", ignoreCase = true)
+                        if (attempt == 0 && transientClosedStream) {
+                            Thread.sleep(500)
+                        } else {
+                            break
                         }
                     }
                 }
@@ -218,7 +223,15 @@ class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
                 runOnUiThread {
-                    val message = "تعذر جلب الصيغ: ${e.message}"
+                    val rawMessage = e.message.orEmpty()
+                    val missingImpersonation = rawMessage.contains("no impersonate target", ignoreCase = true) ||
+                        rawMessage.contains("attempting impersonation", ignoreCase = true)
+                    val message = if (missingImpersonation) {
+                        "TikTok يحتاج دعم محاكاة المتصفح (curl_cffi)، وهو غير موجود في محرك yt-dlp المدمج حاليًا. تحديث yt-dlp وحده لا يضيف هذه المكتبة. جرّب استيراد cookies.txt أو افتح الرابط في المتصفح."
+                    } else {
+                        "تعذر جلب الصيغ: $rawMessage"
+                    }
+                    DownloadDiagnostics.write(applicationContext, "PREVIEW_CLASSIFIED_ERROR " + if (missingImpersonation) "MISSING_IMPERSONATION_BACKEND" else "GENERAL")
                     onError?.invoke(message)
                     if (onError == null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                 }
