@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="brand_red">#E53935</color>
-    <color name="brand_white">#FFFFFF</color>
-    <color name="bg_dark">#0B0C0E</color>
-    <color name="surface_dark">#18191D</color>
-    <color name="surface_card">#22242A</color>
-    <color name="chip_dark">#2E313A</color>
-    <color name="accent_blue">#1A73E8</color>
-    <color name="badge_pink">#E8B4D9</color>
-    <color name="text_muted">#9AA0A6</color>
-    <color name="nav_selected">#E53935</color>
-    <color name="nav_unselected">#9AA0A6</color>
+    <color name="brand_red">#6750A4</color>
+    <color name="brand_white">#1D1B20</color>
+    <color name="bg_dark">#F7F5FA</color>
+    <color name="surface_dark">#F0EDF4</color>
+    <color name="surface_card">#FFFFFF</color>
+    <color name="chip_dark">#E9E4EF</color>
+    <color name="accent_blue">#625B71</color>
+    <color name="badge_pink">#EADDFF</color>
+    <color name="text_muted">#625D68</color>
+    <color name="nav_selected">#6750A4</color>
+    <color name="nav_unselected">#625D68</color>
 </resources>
