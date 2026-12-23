@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="brand_red">#D0BCFF</color>
+    <color name="brand_white">#E6E1E9</color>
+    <color name="bg_dark">#141218</color>
+    <color name="surface_dark">#211F26</color>
+    <color name="surface_card">#29262F</color>
+    <color name="chip_dark">#38343F</color>
+    <color name="accent_blue">#CCC2DC</color>
+    <color name="badge_pink">#4F378B</color>
+    <color name="text_muted">#CAC4D0</color>
+    <color name="nav_selected">#D0BCFF</color>
+    <color name="nav_unselected">#CAC4D0</color>
+</resources>
