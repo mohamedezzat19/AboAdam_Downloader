@@ -152,12 +152,13 @@ object DownloadOptionsBottomSheet {
             holder.label.setBackgroundColor(if (active) 0xFF263B63.toInt() else 0xFF192540.toInt())
             holder.label.setOnClickListener {
                 val previous = selectedPosition
-                selectedPosition = holder.bindingAdapterPosition
+                val clicked = holder.bindingAdapterPosition
+                if (clicked == RecyclerView.NO_POSITION) return@setOnClickListener
+                selectedPosition = clicked
                 if (previous >= 0) notifyItemChanged(previous)
                 notifyItemChanged(selectedPosition)
                 onSelected(choice)
             }
-            if (position == selectedPosition) onSelected(choice)
         }
     }
 }
