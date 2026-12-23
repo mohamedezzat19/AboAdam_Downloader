@@ -1,6 +1,7 @@
 package com.aboadam.downloader
 
 import android.content.Context
+import android.content.Intent
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
 import android.view.inputmethod.EditorInfo
@@ -22,6 +23,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.fragment.app.Fragment
 import androidx.media3.ui.PlayerView
 import com.google.android.material.card.MaterialCardView
@@ -44,6 +46,19 @@ class MaterialHomeFragment : Fragment() {
     private var previewStreamUrl: String? = null
     private var shimmerOverlay: View? = null
     private var shimmerAnimator: ObjectAnimator? = null
+
+    private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val data = result.data ?: return@registerForActivityResult
+            val selectedUrl = data.getStringExtra(BrowserExtractorActivity.EXTRA_URL).orEmpty()
+            if (selectedUrl.isNotBlank()) {
+                val mode = data.getStringExtra(BrowserExtractorActivity.EXTRA_MODE) ?: "video"
+                val format = data.getStringExtra(BrowserExtractorActivity.EXTRA_FORMAT)
+                val options = data.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_OPTIONS)?.toTypedArray() ?: emptyArray()
+                (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
+            }
+        }
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -125,6 +140,27 @@ class MaterialHomeFragment : Fragment() {
             setOnClickListener { submitUrl(input) }
         }
         urlRow.addView(okButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply {
+            marginStart = dp(4)
+        })
+        val browserButton = com.google.android.material.button.MaterialButton(context).apply {
+            text = "🌐"
+            minWidth = dp(42)
+            minimumWidth = dp(42)
+            setPadding(dp(4), 0, dp(4), 0)
+            insetTop = 0
+            insetBottom = 0
+            cornerRadius = dp(10)
+            textSize = 16f
+            contentDescription = "فتح متصفح استخراج الفيديو"
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF31496C.toInt())
+            setOnClickListener {
+                browserResultLauncher.launch(
+                    Intent(requireContext(), BrowserExtractorActivity::class.java)
+                        .putExtra(BrowserExtractorActivity.EXTRA_START_URL, currentUrl())
+                )
+            }
+        }
+        urlRow.addView(browserButton, LinearLayout.LayoutParams(dp(42), dp(38)).apply {
             marginStart = dp(4)
         })
         urlCard.addView(urlRow, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
