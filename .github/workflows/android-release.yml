@@ -97,10 +97,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      - name: Read app version
+        id: app_version
+        shell: bash
+        run: |
+          VERSION_NAME="$(sed -n 's/^[[:space:]]*versionName = "\\([^"]*\\)".*/\\1/p' app/build.gradle.kts | head -n 1)"
+          test -n "$VERSION_NAME"
+          echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.app_version.outputs.version_name }}
+          target_commitish: ${{ github.sha }}
+          name: AboAdam Downloader v${{ steps.app_version.outputs.version_name }}
           files: app/build/outputs/apk/release/*.apk
           generate_release_notes: true
         env:
