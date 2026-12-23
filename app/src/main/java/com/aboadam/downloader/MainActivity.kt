@@ -254,7 +254,7 @@ class MainActivity : AppCompatActivity() {
 }
 
 fun formatBrandTitle(context: Context): SpannableString {
-    val first = "أبو أدم "
+    val first = "Abo Adam "
     val second = "Downloader"
     val full = first + second
     return SpannableString(full).apply {
