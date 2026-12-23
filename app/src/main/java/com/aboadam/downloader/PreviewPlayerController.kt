@@ -1,30 +1,43 @@
 package com.aboadam.downloader
 
 import android.content.Context
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
+import android.widget.Toast
 import androidx.media3.ui.PlayerView
 
-class PreviewPlayerController(context: Context) {
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build()
+class PreviewPlayerController(private val context: Context) {
+    private var previewPlayer: VideoPreviewPlayer? = null
+    private var attachedView: PlayerView? = null
 
     fun attach(playerView: PlayerView) {
-        playerView.player = player
+        attachedView = playerView
+        previewPlayer?.release()
+        previewPlayer = VideoPreviewPlayer(context, playerView) { message ->
+            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        }
     }
 
     fun loadStream(streamUrl: String?) {
         if (streamUrl.isNullOrBlank()) return
-        player.setMediaItem(MediaItem.fromUri(streamUrl))
-        player.prepare()
-        player.playWhenReady = false
+        val view = attachedView ?: return
+        if (previewPlayer == null) attach(view)
+        val rawHeaders = context.getSharedPreferences(
+            "downloader_private_settings", Context.MODE_PRIVATE
+        ).getString("http_headers", "").orEmpty()
+        val headers = rawHeaders.lineSequence()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() && it.contains(':') }
+            .associate {
+                val separator = it.indexOf(':')
+                it.substring(0, separator).trim() to it.substring(separator + 1).trim()
+            }
+        previewPlayer?.playPreview(streamUrl, headers = headers)
     }
 
-    fun pause() {
-        player.playWhenReady = false
-        player.pause()
-    }
+    fun pause() { previewPlayer?.pause() }
 
     fun release() {
-        player.release()
+        previewPlayer?.release()
+        previewPlayer = null
+        attachedView = null
     }
 }
