@@ -249,10 +249,12 @@ private fun page(context: Context, title: String): LinearLayout = LinearLayout(c
 }
 
 class HomeFragment : Fragment() {
+    private var previewController: PreviewPlayerController? = null
+    private var previewPlayerView: androidx.media3.ui.PlayerView? = null
+
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
         val root = page(requireContext(), "")
-        var previewController: PreviewPlayerController? = null
         val previewCard = com.google.android.material.card.MaterialCardView(requireContext()).apply {
             radius = 22f
             cardElevation = 0f
@@ -285,6 +287,7 @@ class HomeFragment : Fragment() {
             setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             visibility = View.GONE
         }
+        previewPlayerView = playerView
         previewContent.addView(previewThumb)
         previewContent.addView(previewTitle)
         previewContent.addView(previewDuration)
@@ -376,6 +379,8 @@ class HomeFragment : Fragment() {
     }
 
     override fun onDestroyView() {
+        previewPlayerView?.player = null
+        previewPlayerView = null
         previewController?.release()
         previewController = null
         super.onDestroyView()
