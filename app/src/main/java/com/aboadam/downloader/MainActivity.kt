@@ -258,6 +258,8 @@ class MainActivity : AppCompatActivity() {
             .addTag(DownloadWorker.TAG_DOWNLOAD)
             .build()
         WorkManager.getInstance(this).enqueue(request)
+        pager.currentItem = 1
+        findViewById<BottomNavigationView>(R.id.bottomNavigation).selectedItemId = TAB_DOWNLOADS
         Toast.makeText(this, "تمت إضافة التحميل إلى القائمة", Toast.LENGTH_SHORT).show()
         WorkManager.getInstance(this).getWorkInfoByIdLiveData(request.id).observe(this) { info ->
             when (info?.state) {
