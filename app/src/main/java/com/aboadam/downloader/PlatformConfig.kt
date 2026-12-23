@@ -32,7 +32,7 @@ object PlatformConfig {
             host == "threads.net" || host.endsWith(".threads.net") || host == "threads.com" || host.endsWith(".threads.com") ->
                 PlatformProfile("Threads", referer = "https://www.threads.net/", requiresCookiesHint = true)
             host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be" ->
-                PlatformProfile("YouTube", extractorArgs = "youtube:player_client=tv_embedded,web_safari,android_sdkless", requiresCookiesHint = true)
+                PlatformProfile("YouTube", extractorArgs = "youtube:player_client=default,web_safari", requiresCookiesHint = true)
             host == "soundcloud.com" || host.endsWith(".soundcloud.com") ->
                 PlatformProfile("SoundCloud", referer = "https://soundcloud.com/")
             host == "vimeo.com" || host.endsWith(".vimeo.com") ->
