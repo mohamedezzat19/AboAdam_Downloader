@@ -148,7 +148,7 @@ class MaterialHomeFragment : Fragment() {
             Gravity.BOTTOM or Gravity.START
         ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         previewCard.addView(previewFrame)
-        root.addView(previewCard, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
             topMargin = dp(4)
             bottomMargin = dp(8)
         })
