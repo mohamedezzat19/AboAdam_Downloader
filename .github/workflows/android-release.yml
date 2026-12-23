@@ -3,6 +3,8 @@ name: AboAdam Downloader Release
 on:
   workflow_dispatch:
   push:
+    branches:
+      - "main"
     tags:
       - "v*"
 
