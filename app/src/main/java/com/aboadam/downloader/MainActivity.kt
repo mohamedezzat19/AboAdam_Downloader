@@ -23,6 +23,8 @@ import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
@@ -437,6 +439,35 @@ class SettingsFragment : Fragment() {
         root.addView(MaterialButton(requireContext()).apply { text = "Cookies / Headers"; setOnClickListener { activity.showAccessSettings() } })
         root.addView(MaterialButton(requireContext()).apply { text = "تحديث محرك yt-dlp"; setOnClickListener { activity.updateEngine() } })
         root.addView(MaterialButton(requireContext()).apply { text = "سجل التشخيص"; setOnClickListener { activity.showDiagnostics() } })
+        root.addView(MaterialButton(requireContext()).apply {
+            text = "التحقق من تحديث التطبيق"
+            setOnClickListener {
+                isEnabled = false
+                val button = this
+                activity.lifecycleScope.launch {
+                    val current = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0"
+                    val update = AutoUpdater(activity).checkForUpdates(current)
+                    button.isEnabled = true
+                    if (update == null) {
+                        Toast.makeText(activity, "لا يوجد إصدار أحدث منشور على GitHub Releases", Toast.LENGTH_LONG).show()
+                    } else {
+                        AlertDialog.Builder(activity)
+                            .setTitle("تحديث AboAdam Downloader ${update.latestVersion}")
+                            .setMessage(update.changelog.ifBlank { "تحسينات وإصلاحات" })
+                            .setPositiveButton("تنزيل وتثبيت") { _, _ ->
+                                activity.lifecycleScope.launch {
+                                    val ok = AutoUpdater(activity).downloadAndInstallApk(update.apkDownloadUrl) { progress ->
+                                        Toast.makeText(activity, "تنزيل التحديث: $progress%", Toast.LENGTH_SHORT).show()
+                                    }
+                                    if (!ok) Toast.makeText(activity, "تعذر تنزيل ملف التحديث", Toast.LENGTH_LONG).show()
+                                }
+                            }
+                            .setNegativeButton("لاحقًا", null)
+                            .show()
+                    }
+                }
+            }
+        })
         return root
     }
 }
