@@ -12,18 +12,17 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.LayoutInflater
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.fragment.app.Fragment
 import androidx.core.content.ContextCompat
-import com.google.android.material.card.MaterialCardView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.color.MaterialColors
-import com.google.android.material.progressindicator.LinearProgressIndicator
+import androidx.fragment.app.Fragment
 import androidx.media3.ui.PlayerView
+import com.google.android.material.card.MaterialCardView
+import com.google.android.material.color.MaterialColors
+import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.yausername.youtubedl_android.mapper.VideoInfo
 import java.net.URL
 
@@ -39,15 +38,16 @@ class MaterialHomeFragment : Fragment() {
     private var titleView: TextView? = null
     private var statusView: TextView? = null
     private var urlInput: EditText? = null
+    private var previewStreamUrl: String? = null
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun card(context: Context): MaterialCardView = MaterialCardView(context).apply {
-        radius = dp(22).toFloat()
-        cardElevation = 0f
+        radius = dp(18).toFloat()
+        cardElevation = dp(2).toFloat()
         strokeWidth = dp(1)
-        strokeColor = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, android.graphics.Color.LTGRAY)
-        setCardBackgroundColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerLow, android.graphics.Color.WHITE))
+        strokeColor = 0x664EA8DE
+        setCardBackgroundColor(0xFF1E2D4D.toInt())
     }
 
     private fun text(context: Context, value: String, size: Float = 14f, bold: Boolean = false) =
@@ -55,32 +55,27 @@ class MaterialHomeFragment : Fragment() {
             text = value
             textSize = size
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK))
+            setTextColor(android.graphics.Color.WHITE)
         }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
         val context = requireContext()
-        val scroll = ScrollView(context).apply { isFillViewport = true; clipToPadding = false }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(18), dp(10), dp(18), dp(22))
+            setPadding(dp(16), dp(8), dp(16), dp(8))
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
         }
-        scroll.addView(root)
-
-        root.addView(text(context, "نزّل الفيديو أو الصوت بسهولة", 21f, true))
-        root.addView(text(context, "الصق الرابط — هنجيب العنوان والصورة والجودات تلقائيًا", 13f).apply {
-            alpha = .78f
-            setPadding(0, dp(5), 0, dp(14))
-        })
 
         val urlCard = card(context)
         val input = EditText(context).apply {
-            hint = "https://www.youtube.com/watch?v=..."
+            hint = "الصق الرابط هنا"
             setSingleLine(true)
             textSize = 14f
+            setTextColor(0xFFF1FAEE.toInt())
+            setHintTextColor(0xFFB8C7E0.toInt())
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            setPadding(dp(16), dp(13), dp(16), dp(13))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
             background = null
             val shared = activity.intent?.getStringExtra(android.content.Intent.EXTRA_TEXT)
             if (!shared.isNullOrBlank()) setText(shared.trim())
@@ -89,96 +84,95 @@ class MaterialHomeFragment : Fragment() {
         urlCard.addView(input, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(urlCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        val previewCard = card(context).apply { visibility = View.GONE }
-        previewCardView = previewCard
-        val previewColumn = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(12), dp(12), dp(12), dp(12))
+        val status = text(context, "الصق رابط فيديو لعرض المعاينة والجودات", 12f).apply {
+            alpha = .82f
+            setPadding(dp(4), dp(8), dp(4), dp(6))
         }
+        statusView = status
+        root.addView(status)
+
+        val previewCard = card(context).apply { isClickable = true; isFocusable = true }
+        previewCardView = previewCard
+        val previewFrame = FrameLayout(context)
         val thumb = ImageView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(190))
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerHigh, android.graphics.Color.LTGRAY))
+            contentDescription = "صورة معاينة الفيديو"
+            setBackgroundColor(0xFF263A5E.toInt())
         }
         previewImage = thumb
-        val title = text(context, "جاري تجهيز المعاينة...", 15f, true).apply {
+        previewFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+
+        val title = text(context, "ستظهر صورة وعنوان الفيديو هنا", 14f, true).apply {
             maxLines = 2
-            setPadding(dp(2), dp(10), dp(2), dp(4))
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackgroundColor(0xB30B132B.toInt())
         }
         titleView = title
-        val status = text(context, "بانتظار بيانات الفيديو", 12f).apply { alpha = .75f }
-        statusView = status
+        previewFrame.addView(title, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+
+        val videoFab = FloatingActionButton(context).apply {
+            size = FloatingActionButton.SIZE_MINI
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF3A86FF.toInt())
+            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            setImageResource(android.R.drawable.presence_video_online)
+            contentDescription = "جودات الفيديو"
+        }
+        previewFrame.addView(videoFab, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
+            setMargins(dp(10), dp(10), dp(10), dp(10))
+        })
+
+        val audioFab = FloatingActionButton(context).apply {
+            size = FloatingActionButton.SIZE_MINI
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF7209B7.toInt())
+            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            setImageResource(android.R.drawable.ic_lock_silent_mode_off)
+            contentDescription = "جودات الصوت والموسيقى"
+        }
+        previewFrame.addView(audioFab, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
+            setMargins(dp(10), dp(10), dp(10), dp(10))
+        })
+        previewCard.addView(previewFrame)
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            topMargin = dp(4)
+            bottomMargin = dp(8)
+        })
+
         val player = PlayerView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(210)).apply { topMargin = dp(10) }
+            layoutParams = LinearLayout.LayoutParams(-1, dp(174))
             useController = true
             setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
             visibility = View.GONE
+            setBackgroundColor(0xFF090D16.toInt())
         }
         playerView = player
-        previewColumn.addView(thumb)
-        previewColumn.addView(title)
-        previewColumn.addView(status)
-        previewColumn.addView(player)
-        previewCard.addView(previewColumn)
-        root.addView(previewCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
+        root.addView(player)
 
-        val modeRow = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
+        previewCard.setOnClickListener {
+            val stream = previewStreamUrl
+            if (stream.isNullOrBlank()) {
+                Toast.makeText(context, "انتظر حتى تنتهي معاينة الرابط", Toast.LENGTH_SHORT).show()
+            } else {
+                player.visibility = View.VISIBLE
+                if (playerController == null) playerController = PreviewPlayerController(context)
+                playerController?.attach(player)
+                playerController?.loadStream(stream)
+            }
         }
-        val videoButton = MaterialButton(context).apply {
-            text = "فيديو"
-            icon = ContextCompat.getDrawable(context, android.R.drawable.ic_media_play)
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginEnd = dp(6) }
-        }
-        val audioButton = MaterialButton(context).apply {
-            text = "صوت MP3"
-            icon = ContextCompat.getDrawable(context, android.R.drawable.ic_lock_silent_mode_off)
-            layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) }
-        }
-        modeRow.addView(videoButton)
-        modeRow.addView(audioButton)
-        root.addView(modeRow, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
-        videoButton.setOnClickListener { selectedMode = MainActivity.MODE_VIDEO; updateModeButtons(videoButton, audioButton) }
-        audioButton.setOnClickListener { selectedMode = MainActivity.MODE_MP3; updateModeButtons(videoButton, audioButton) }
-        videoButton.performClick()
 
-        val qualityButton = MaterialButton(context).apply {
-            text = "الجودات المتاحة"
-            icon = ContextCompat.getDrawable(context, android.R.drawable.ic_menu_sort_by_size)
-            setOnClickListener {
-                val info = latestInfo
-                if (info == null) requestPreview(true) else FormatPreviewSheet.show(context, info) { format, mode ->
-                    selectedMode = mode
+        fun showFormats() {
+            val info = latestInfo
+            if (info == null) {
+                requestPreview(false)
+                Toast.makeText(context, "جاري استخراج الجودات...", Toast.LENGTH_SHORT).show()
+            } else {
+                FormatPreviewSheet.show(context, info) { format, mode ->
                     activity.startDownload(currentUrl(), mode, format)
                 }
             }
         }
-        root.addView(qualityButton, LinearLayout.LayoutParams(-1, dp(50)).apply { topMargin = dp(8) })
-
-        val pathCard = card(context)
-        val pathText = text(context, "مسار الحفظ\nDownloads / AboAdamDownloader", 13f).apply {
-            setPadding(dp(14), dp(12), dp(14), dp(12))
-        }
-        pathCard.addView(pathText)
-        root.addView(pathCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
-
-        val downloadButton = MaterialButton(context).apply {
-            text = "بدء التحميل"
-            icon = ContextCompat.getDrawable(context, android.R.drawable.stat_sys_download)
-            setOnClickListener {
-                val url = currentUrl()
-                if (url.isBlank()) Toast.makeText(context, "الصق رابط الفيديو أولًا", Toast.LENGTH_SHORT).show()
-                else {
-                    activity.startDownload(url, selectedMode, null)
-                }
-            }
-        }
-        root.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(10) })
-        root.addView(text(context, "المحرك yt-dlp: ${EngineVersionHelper.get(context)}", 12f).apply {
-            alpha = .7f
-            setPadding(dp(4), dp(12), dp(4), 0)
-        })
+        videoFab.setOnClickListener { showFormats() }
+        audioFab.setOnClickListener { showFormats() }
 
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -192,26 +186,16 @@ class MaterialHomeFragment : Fragment() {
             override fun afterTextChanged(s: Editable?) = Unit
         }
         input.addTextChangedListener(watcher)
-        if (input.text.isNotBlank()) {
-            input.post { requestPreview(false) }
-        }
-        return scroll
-    }
-
-    private var selectedMode: String = MainActivity.MODE_VIDEO
-
-    private fun updateModeButtons(video: MaterialButton, audio: MaterialButton) {
-        video.isChecked = selectedMode == MainActivity.MODE_VIDEO
-        audio.isChecked = selectedMode == MainActivity.MODE_MP3
-        video.isCheckable = true
-        audio.isCheckable = true
+        if (input.text.isNotBlank()) input.post { requestPreview(false) }
+        return root
     }
 
     private fun currentUrl(): String = urlInput?.text?.toString()?.trim().orEmpty()
 
     private fun requestPreview(showSheet: Boolean) {
         val url = currentUrl()
-        if (url.isBlank() || url == lastRequestedUrl && latestInfo != null) {
+        if (url.isBlank()) return
+        if (url == lastRequestedUrl && latestInfo != null) {
             if (showSheet) latestInfo?.let { info ->
                 FormatPreviewSheet.show(requireContext(), info) { format, mode ->
                     (activity as MainActivity).startDownload(url, mode, format)
@@ -221,23 +205,28 @@ class MaterialHomeFragment : Fragment() {
         }
         lastRequestedUrl = url
         latestInfo = null
-        titleView?.text = "جاري استخراج العنوان والصورة..."
-        statusView?.text = "استخراج سريع للصيغ المتاحة"
+        previewStreamUrl = null
+        titleView?.text = "جاري استخراج عنوان وصورة الفيديو..."
+        statusView?.text = "جاري جلب بيانات الفيديو والصيغ"
         previewCardView?.visibility = View.VISIBLE
+        playerView?.visibility = View.GONE
         val host = activity as? MainActivity ?: return
         host.previewFormats(url, showSheet = false, onInfo = { info ->
             if (!isAdded) return@previewFormats
             latestInfo = info
+            previewStreamUrl = info.url?.takeIf { it.isNotBlank() }
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
-            statusView?.text = "تم العثور على ${info.formats.orEmpty().size} صيغة • yt-dlp"
+            statusView?.text = "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل"
             val imageUrl = info.thumbnail
             if (!imageUrl.isNullOrBlank()) Thread {
                 val bitmap = runCatching { URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
                 if (bitmap != null && isAdded) activity?.runOnUiThread { previewImage?.setImageBitmap(bitmap) }
             }.start()
-            // Metadata extraction must never start media playback. Keep preview silent and static.
+            // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
-            if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode -> host.startDownload(url, mode, format) }
+            if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode ->
+                host.startDownload(url, mode, format)
+            }
         })
     }
 
@@ -256,6 +245,7 @@ class MaterialHomeFragment : Fragment() {
         titleView = null
         statusView = null
         urlInput = null
+        previewStreamUrl = null
         super.onDestroyView()
     }
 }
