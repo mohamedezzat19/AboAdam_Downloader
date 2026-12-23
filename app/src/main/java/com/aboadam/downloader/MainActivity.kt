@@ -260,7 +260,7 @@ class HomeFragment : Fragment() {
             cardElevation = 0f
             setCardBackgroundColor(ContextCompat.getColor(context, R.color.surface_card))
             strokeWidth = 0
-            addView(url, com.google.android.material.card.MaterialCardView.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+            addView(url, android.widget.FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         url.setPadding(18, 18, 18, 18)
         url.setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
