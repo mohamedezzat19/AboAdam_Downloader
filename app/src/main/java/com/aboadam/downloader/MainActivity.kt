@@ -85,12 +85,8 @@ class MainActivity : AppCompatActivity() {
             try {
                 val context = applicationContext
                 YoutubeDL.getInstance().init(context)
-                val request = com.yausername.youtubedl_android.YoutubeDLRequest(url)
-                PlatformConfig.applyTo(request, url, context, includeDownloadDefaults = false)
                 val headers = getSharedPreferences("downloader_private_settings", MODE_PRIVATE)
                     .getString("http_headers", "").orEmpty()
-                headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
-                    .forEach { request.addOption("--add-headers", it) }
                 DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR begin profile=${PlatformConfig.resolveProfile(url).name}")
                 var info: com.yausername.youtubedl_android.mapper.VideoInfo? = null
                 var lastError: Exception? = null
