@@ -68,13 +68,15 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val prefs = context.getSharedPreferences("downloader_private_settings", Context.MODE_PRIVATE)
         val cookies = CookiesManager.read(context)
         val headers = prefs.getString("http_headers", "").orEmpty()
-        fun applyAccessOptions(request: YoutubeDLRequest) {
-            cookies?.let { request.addOption("--cookies", it.absolutePath) }
+        val profile = PlatformConfig.resolveProfile(url)
+        fun applyAccessOptions(request: YoutubeDLRequest, download: Boolean = false) {
+            PlatformConfig.applyTo(request, url, context, includeDownloadDefaults = download)
             headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }.forEach {
                 request.addOption("--add-headers", it)
             }
         }
 
+        DownloadDiagnostics.write(context, "PLATFORM profile=${profile.name} cookies=${cookies != null} cookieHint=${profile.requiresCookiesHint}")
         DownloadDiagnostics.write(context, "GET_INFO begin")
         val infoRequest = YoutubeDLRequest(url).apply { applyAccessOptions(this) }
         val info = youtubeDL.getInfo(infoRequest)
@@ -82,7 +84,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
 
         val request = YoutubeDLRequest(url).apply {
             addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
-            applyAccessOptions(this)
+            applyAccessOptions(this, download = true)
             if (mode == "mp3") {
                 addOption("-x"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
                 if (!formatId.isNullOrBlank()) addOption("-f", formatId)

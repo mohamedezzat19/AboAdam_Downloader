@@ -26,6 +26,16 @@ object FormatPreviewSheet {
             text = "المدة: ${info.duration}s  •  الصيغ المتاحة من yt-dlp"
             textSize = 12f
         })
+        val availableFormats = info.formats.orEmpty()
+        val profile = PlatformConfig.resolveProfile(info.webpageUrl.orEmpty())
+        if ((profile.requiresCookiesHint || availableFormats.size < 4) && CookiesManager.read(context) == null) {
+            root.addView(TextView(context).apply {
+                text = "ظهرت صيغ محدودة لهذه المنصة. استيراد cookies.txt من الإعدادات قد يتيح جودات إضافية إذا كان الحساب يملك صلاحية الوصول."
+                textSize = 13f
+                setPadding(0, 10, 0, 10)
+                setTextColor(android.graphics.Color.rgb(255, 190, 120))
+            })
+        }
         val videoGroup = RadioGroup(context)
         val audioGroup = RadioGroup(context)
         val formats = info.formats.orEmpty()

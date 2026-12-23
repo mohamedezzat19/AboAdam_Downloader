@@ -16,6 +16,7 @@ import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
+import android.graphics.BitmapFactory
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -76,20 +77,23 @@ class MainActivity : AppCompatActivity() {
         nav.selectedItemId = TAB_HOME
     }
 
-    fun previewFormats(url: String) {
+    fun previewFormats(url: String, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null) {
         Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
                 val context = applicationContext
                 YoutubeDL.getInstance().init(context)
                 val request = com.yausername.youtubedl_android.YoutubeDLRequest(url)
-                CookiesManager.read(context)?.let { request.addOption("--cookies", it.absolutePath) }
+                PlatformConfig.applyTo(request, url, context, includeDownloadDefaults = false)
                 val headers = getSharedPreferences("downloader_private_settings", MODE_PRIVATE)
                     .getString("http_headers", "").orEmpty()
                 headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
                     .forEach { request.addOption("--add-headers", it) }
                 val info = YoutubeDL.getInstance().getInfo(request)
-                runOnUiThread { FormatPreviewSheet.show(this, info) { format, mode -> startDownload(url, mode, format) } }
+                runOnUiThread {
+                    onInfo?.invoke(info)
+                    FormatPreviewSheet.show(this, info) { format, mode -> startDownload(url, mode, format) }
+                }
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
                 runOnUiThread { Toast.makeText(this, "تعذر جلب الصيغ: ${e.message}", Toast.LENGTH_LONG).show() }
@@ -248,6 +252,47 @@ class HomeFragment : Fragment() {
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
         val root = page(requireContext(), "")
+        var previewController: PreviewPlayerController? = null
+        val previewCard = com.google.android.material.card.MaterialCardView(requireContext()).apply {
+            radius = 22f
+            cardElevation = 0f
+            setCardBackgroundColor(ContextCompat.getColor(context, R.color.surface_card))
+            strokeWidth = 0
+            visibility = View.GONE
+        }
+        val previewContent = LinearLayout(requireContext()).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(12, 12, 12, 12)
+        }
+        val previewThumb = android.widget.ImageView(requireContext()).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (164 * resources.displayMetrics.density).toInt())
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.chip_dark))
+        }
+        val previewTitle = TextView(requireContext()).apply {
+            textSize = 15f
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
+            maxLines = 2
+            setPadding(2, 8, 2, 4)
+        }
+        val previewDuration = TextView(requireContext()).apply {
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
+        }
+        val playerView = androidx.media3.ui.PlayerView(requireContext()).apply {
+            layoutParams = LinearLayout.LayoutParams(-1, (190 * resources.displayMetrics.density).toInt())
+            useController = true
+            setShowBuffering(androidx.media3.ui.PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            visibility = View.GONE
+        }
+        previewContent.addView(previewThumb)
+        previewContent.addView(previewTitle)
+        previewContent.addView(previewDuration)
+        previewContent.addView(playerView)
+        previewCard.addView(previewContent)
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = (14 * resources.displayMetrics.density).toInt()
+        })
         val url = EditText(requireContext()).apply {
             hint = "الصق رابط الفيديو هنا"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -265,7 +310,7 @@ class HomeFragment : Fragment() {
         url.setPadding(18, 18, 18, 18)
         url.setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
         url.setHintTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
-        root.addView(urlCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(urlCard, 0, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(TextView(requireContext()).apply {
             text = "الصق رابط الفيديو أو الصوت، ثم اعرض الصيغ الحقيقية قبل التنزيل."
             textSize = 13f
@@ -279,7 +324,31 @@ class HomeFragment : Fragment() {
             setOnClickListener {
                 val value = url.text.toString().trim()
                 if (value.isBlank()) Toast.makeText(context, "أدخل رابطًا أولًا", Toast.LENGTH_SHORT).show()
-                else activity.previewFormats(value)
+                else {
+                    previewCard.visibility = View.VISIBLE
+                    previewTitle.text = "جاري استخراج المعاينة..."
+                    previewDuration.text = ""
+                    activity.previewFormats(value) { info ->
+                        if (!isAdded) return@previewFormats
+                        previewTitle.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
+                        previewDuration.text = info.duration?.let { "المدة: ${it}s" }.orEmpty()
+                        playerView.visibility = View.VISIBLE
+                        if (previewController == null) {
+                            previewController = PreviewPlayerController(requireContext().applicationContext)
+                            previewController?.attach(playerView)
+                        }
+                        previewController?.loadStream(info.url)
+                        val thumbnailUrl = info.thumbnail
+                        if (!thumbnailUrl.isNullOrBlank()) Thread {
+                            runCatching {
+                                val bitmap = java.net.URL(thumbnailUrl).openStream().use { BitmapFactory.decodeStream(it) }
+                                if (bitmap != null && isAdded) requireActivity().runOnUiThread {
+                                    if (isAdded) previewThumb.setImageBitmap(bitmap)
+                                }
+                            }
+                        }.start()
+                    }
+                }
             }
         })
         root.addView(MaterialButton(requireContext()).apply {
@@ -299,6 +368,17 @@ class HomeFragment : Fragment() {
             setPadding(4, 16, 4, 4)
         })
         return root
+    }
+
+    override fun onPause() {
+        previewController?.pause()
+        super.onPause()
+    }
+
+    override fun onDestroyView() {
+        previewController?.release()
+        previewController = null
+        super.onDestroyView()
     }
 }
 
