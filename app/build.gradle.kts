@@ -9,8 +9,8 @@ android {
         applicationId = "com.aboadam.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "1.1.10"
+        versionCode = 13
+        versionName = "1.1.11"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
