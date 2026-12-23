@@ -70,6 +70,7 @@ class BrowserExtractorActivity : Activity() {
                 }
             }
         }
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
         root.addView(web,LinearLayout.LayoutParams(-1,0,1f))
         status=TextView(this).apply{text="افتح صفحة فيديو أو شغّل الفيديو لالتقاط مساراته.";textSize=12f;setTextColor(0xFFB8C7E0.toInt());setPadding(dp(4),dp(6),dp(4),dp(4))}
         root.addView(status)
