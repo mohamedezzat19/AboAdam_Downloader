@@ -23,7 +23,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
         val formatId = inputData.getString(KEY_FORMAT)
-        val extraOptions = inputData.getStringArray(KEY_EXTRA_OPTIONS).orEmpty()
+        val extraOptions: Array<String> = inputData.getStringArray(KEY_EXTRA_OPTIONS)?.map { it.toString() }?.toTypedArray() ?: emptyArray()
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
         DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
         return try {
