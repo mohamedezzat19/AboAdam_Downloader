@@ -447,12 +447,8 @@ class HomeFragment : Fragment() {
                         if (!isAdded) return@previewFormats
                         previewTitle.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
                         previewDuration.text = info.duration?.let { "المدة: ${it}s" }.orEmpty()
-                        playerView.visibility = View.VISIBLE
-                        if (previewController == null) {
-                            previewController = PreviewPlayerController(requireContext().applicationContext)
-                            previewController?.attach(playerView)
-                        }
-                        previewController?.loadStream(info.url)
+                        // Extract title, thumbnail and formats only; never autoplay a preview stream.
+                        playerView.visibility = View.GONE
                         val thumbnailUrl = info.thumbnail
                         if (!thumbnailUrl.isNullOrBlank()) Thread {
                             runCatching {
