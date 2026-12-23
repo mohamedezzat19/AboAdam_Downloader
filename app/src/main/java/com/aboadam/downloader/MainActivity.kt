@@ -238,7 +238,7 @@ class MainActivity : AppCompatActivity() {
     private class TabsAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
         override fun getItemCount() = 3
         override fun createFragment(position: Int): Fragment = when (position) {
-            1 -> DownloadsFragment()
+            1 -> MaterialDownloadsFragment()
             2 -> SettingsFragment()
             else -> MaterialHomeFragment()
         }
@@ -465,6 +465,31 @@ class SettingsFragment : Fragment() {
         root.addView(TextView(requireContext()).apply { text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}" })
         root.addView(MaterialButton(requireContext()).apply { text = "Cookies / Headers"; setOnClickListener { activity.showAccessSettings() } })
         root.addView(MaterialButton(requireContext()).apply { text = "تحديث محرك yt-dlp"; setOnClickListener { activity.updateEngine() } })
+        root.addView(MaterialButton(requireContext()).apply {
+            text = "إعداد رابط خدمة تحديث التطبيق"
+            setOnClickListener {
+                val field = EditText(requireContext()).apply {
+                    hint = "https://your-worker.workers.dev"
+                    setSingleLine(true)
+                    setText(activity.getSharedPreferences("downloader_private_settings", android.content.Context.MODE_PRIVATE)
+                        .getString("updates_worker_url", "").orEmpty())
+                }
+                AlertDialog.Builder(activity)
+                    .setTitle("رابط خدمة التحديثات")
+                    .setMessage("أدخل رابط Cloudflare Worker المنشور لخدمة التحديثات الخاصة.")
+                    .setView(field)
+                    .setPositiveButton("حفظ") { _, _ ->
+                        val value = field.text.toString().trim().trimEnd('/')
+                        if (value.startsWith("https://")) {
+                            activity.getSharedPreferences("downloader_private_settings", android.content.Context.MODE_PRIVATE)
+                                .edit().putString("updates_worker_url", value).apply()
+                            Toast.makeText(activity, "تم حفظ رابط التحديثات", Toast.LENGTH_SHORT).show()
+                        } else Toast.makeText(activity, "الرابط لازم يبدأ بـ https://", Toast.LENGTH_LONG).show()
+                    }
+                    .setNegativeButton("إلغاء", null)
+                    .show()
+            }
+        })
         root.addView(MaterialButton(requireContext()).apply { text = "سجل التشخيص"; setOnClickListener { activity.showDiagnostics() } })
         root.addView(MaterialButton(requireContext()).apply {
             text = "التحقق من تحديث التطبيق"
