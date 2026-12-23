@@ -22,7 +22,6 @@ import androidx.fragment.app.Fragment
 import androidx.media3.ui.PlayerView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
-import com.google.android.material.floatingactionbutton.FloatingActionButton
 import com.yausername.youtubedl_android.mapper.VideoInfo
 import java.net.URL
 
@@ -111,27 +110,44 @@ class MaterialHomeFragment : Fragment() {
         titleView = title
         previewFrame.addView(title, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
-        val videoFab = FloatingActionButton(context).apply {
-            size = FloatingActionButton.SIZE_MINI
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF3A86FF.toInt())
-            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            setImageResource(android.R.drawable.presence_video_online)
+        val qualityButtons = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val videoButton = com.google.android.material.button.MaterialButton(context).apply {
+            text = "فيديو"
+            textSize = 12f
+            minWidth = dp(0)
+            minimumWidth = dp(0)
+            icon = ContextCompat.getDrawable(context, android.R.drawable.presence_video_online)
+            iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            iconPadding = dp(5)
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
+            cornerRadius = dp(12)
             contentDescription = "جودات الفيديو"
         }
-        previewFrame.addView(videoFab, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).apply {
-            setMargins(dp(10), dp(10), dp(10), dp(10))
-        })
-
-        val audioFab = FloatingActionButton(context).apply {
-            size = FloatingActionButton.SIZE_MINI
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF7209B7.toInt())
-            imageTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            setImageResource(android.R.drawable.ic_lock_silent_mode_off)
+        val audioButton = com.google.android.material.button.MaterialButton(context).apply {
+            text = "موسيقى"
+            textSize = 12f
+            minWidth = dp(0)
+            minimumWidth = dp(0)
+            icon = ContextCompat.getDrawable(context, android.R.drawable.ic_lock_silent_mode_off)
+            iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
+            iconPadding = dp(5)
+            setTextColor(android.graphics.Color.WHITE)
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
+            cornerRadius = dp(12)
             contentDescription = "جودات الصوت والموسيقى"
         }
-        previewFrame.addView(audioFab, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END).apply {
-            setMargins(dp(10), dp(10), dp(10), dp(10))
+        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(92), dp(42)))
+        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(100), dp(42)).apply {
+            marginStart = dp(8)
         })
+        previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.START
+        ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         previewCard.addView(previewFrame)
         root.addView(previewCard, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             topMargin = dp(4)
@@ -160,19 +176,17 @@ class MaterialHomeFragment : Fragment() {
             }
         }
 
-        fun showFormats() {
+        fun showFormats(initialTab: Int) {
             val info = latestInfo
             if (info == null) {
                 requestPreview(false)
                 Toast.makeText(context, "جاري استخراج الجودات...", Toast.LENGTH_SHORT).show()
             } else {
-                FormatPreviewSheet.show(context, info) { format, mode ->
-                    activity.startDownload(currentUrl(), mode, format)
-                }
+                showDownloadOptions(info, initialTab, currentUrl())
             }
         }
-        videoFab.setOnClickListener { showFormats() }
-        audioFab.setOnClickListener { showFormats() }
+        videoButton.setOnClickListener { showFormats(1) }
+        audioButton.setOnClickListener { showFormats(0) }
 
         val watcher = object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
@@ -190,6 +204,26 @@ class MaterialHomeFragment : Fragment() {
         return root
     }
 
+    private fun showDownloadOptions(info: VideoInfo, initialTab: Int, url: String) {
+        val formats = info.formats.orEmpty()
+        val videos = formats.filter {
+            it.vcodec?.contains("none", true) != true && (it.height > 0 || !it.vcodec.isNullOrBlank())
+        }.sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
+            .thenByDescending { it.tbr })
+        val audios = formats.filter {
+            it.vcodec?.contains("none", true) == true && !it.acodec.isNullOrBlank()
+        }.sortedByDescending { it.abr }
+        com.aboadam.downloader.ui.DownloadOptionsBottomSheet.show(
+            requireContext(),
+            info.title.orEmpty().ifBlank { "تخصيص التنزيل" },
+            videos,
+            audios,
+            initialTab
+        ) { format, mode ->
+            (activity as? MainActivity)?.startDownload(url, mode, format)
+        }
+    }
+
     private fun currentUrl(): String = urlInput?.text?.toString()?.trim().orEmpty()
 
     private fun requestPreview(showSheet: Boolean) {
@@ -197,9 +231,7 @@ class MaterialHomeFragment : Fragment() {
         if (url.isBlank()) return
         if (url == lastRequestedUrl && latestInfo != null) {
             if (showSheet) latestInfo?.let { info ->
-                FormatPreviewSheet.show(requireContext(), info) { format, mode ->
-                    (activity as MainActivity).startDownload(url, mode, format)
-                }
+                showDownloadOptions(info, 1, url)
             }
             return
         }
@@ -224,9 +256,7 @@ class MaterialHomeFragment : Fragment() {
             }.start()
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
-            if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode ->
-                host.startDownload(url, mode, format)
-            }
+            if (showSheet) showDownloadOptions(info, 1, url)
         })
     }
 
