@@ -16,7 +16,7 @@ class PreviewPlayerController(private val context: Context) {
         }
     }
 
-    fun loadStream(streamUrl: String?) {
+    fun loadStream(streamUrl: String?, audioUrl: String? = null) {
         if (streamUrl.isNullOrBlank()) return
         val view = attachedView ?: return
         if (previewPlayer == null) attach(view)
@@ -30,7 +30,7 @@ class PreviewPlayerController(private val context: Context) {
                 val separator = it.indexOf(':')
                 it.substring(0, separator).trim() to it.substring(separator + 1).trim()
             }
-        previewPlayer?.playPreview(streamUrl, headers = headers)
+        previewPlayer?.playPreview(streamUrl, audioUrl = audioUrl, headers = headers)
     }
 
     fun pause() { previewPlayer?.pause() }
