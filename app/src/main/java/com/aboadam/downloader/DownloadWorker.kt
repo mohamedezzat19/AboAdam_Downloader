@@ -5,11 +5,13 @@ import android.app.NotificationManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
+import androidx.work.Data
 import androidx.work.ForegroundInfo
 import androidx.work.WorkerParameters
 import com.yausername.youtubedl_android.YoutubeDL
@@ -20,36 +22,54 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
     override suspend fun doWork(): Result {
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
+        val formatId = inputData.getString(KEY_FORMAT)
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
         DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
         return try {
-            val output = runDownloaderEngine(url, mode) { progress ->
-                setForegroundAsync(createForegroundInfo(progress, "جاري التحميل ($progress%)"))
+            val output = runDownloaderEngine(url, mode, formatId) { p ->
+                val progressData = Data.Builder().putInt("progress", p.percent)
+                    .putString("speed", p.speed.orEmpty()).putString("eta", p.eta.orEmpty())
+                    .putString("fragment", p.fragment.orEmpty()).build()
+                setProgressAsync(progressData)
+                setForegroundAsync(createForegroundInfo(p.percent, progressText(p)))
             }
-            saveToDownloads(output, if (mode == "mp3") "audio/mpeg" else "video/mp4")
-            DownloadDiagnostics.write(applicationContext, "SAVE SUCCESS file=${output.name} bytes=${output.length()}")
+            val mime = if (mode == "mp3") "audio/mpeg" else when (output.extension.lowercase()) {
+                "webm" -> "video/webm"
+                "mkv" -> "video/x-matroska"
+                else -> "video/mp4"
+            }
+            val savedUri = saveToDownloads(output, mime)
+            HistoryStore.add(applicationContext, output.name, savedUri.toString(), mime, output.length())
+            DownloadDiagnostics.write(applicationContext, "SAVE SUCCESS uri=$savedUri file=${output.name} bytes=${output.length()}")
             output.delete()
-            Result.success()
+            Result.success(Data.Builder().putString(KEY_RESULT_URI, savedUri.toString()).build())
         } catch (e: Exception) {
             DownloadDiagnostics.write(applicationContext, "JOB FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
             Result.failure()
         }
     }
 
-    private fun runDownloaderEngine(url: String, mode: String, onProgress: (Int) -> Unit): File {
+    private fun progressText(p: DownloadProgress): String = buildString {
+        append("جاري التحميل (${p.percent}%)")
+        p.fragment?.let { append(" • مقطع $it") }
+        p.speed?.let { append(" • $it") }
+        p.eta?.let { append(" • ETA $it") }
+    }
+
+    private fun runDownloaderEngine(url: String, mode: String, formatId: String?, onProgress: (DownloadProgress) -> Unit): File {
         val context = applicationContext
         val outDir = File(context.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
         val youtubeDL = YoutubeDL.getInstance()
         DownloadDiagnostics.write(context, "ENGINE_INIT begin")
         youtubeDL.init(context)
         com.yausername.ffmpeg.FFmpeg.getInstance().init(context)
-        DownloadDiagnostics.write(context, "ENGINE_INIT success ytDlpVersion=${YoutubeDL.versionName(context)} ffmpeg=initialized")
+        DownloadDiagnostics.write(context, "ENGINE_INIT success ytDlpVersion=${EngineVersionHelper.get(context)} ffmpeg=initialized")
 
         val prefs = context.getSharedPreferences("downloader_private_settings", Context.MODE_PRIVATE)
-        val cookies = File(context.noBackupFilesDir, "cookies.txt")
+        val cookies = CookiesManager.read(context)
         val headers = prefs.getString("http_headers", "").orEmpty()
         fun applyAccessOptions(request: YoutubeDLRequest) {
-            if (cookies.exists() && cookies.length() > 0) request.addOption("--cookies", cookies.absolutePath)
+            cookies?.let { request.addOption("--cookies", it.absolutePath) }
             headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }.forEach {
                 request.addOption("--add-headers", it)
             }
@@ -57,44 +77,33 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
 
         DownloadDiagnostics.write(context, "GET_INFO begin")
         val infoRequest = YoutubeDLRequest(url).apply { applyAccessOptions(this) }
-        val info = try {
-            youtubeDL.getInfo(infoRequest)
-        } catch (e: Exception) {
-            DownloadDiagnostics.write(context, "GET_INFO FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
-            throw e
-        }
-        DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} duration=${info.duration}")
+        val info = youtubeDL.getInfo(infoRequest)
+        DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} formats=${info.formats?.size ?: 0}")
 
-        val ext = if (mode == "mp3") "mp3" else "mp4"
         val request = YoutubeDLRequest(url).apply {
             addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
             applyAccessOptions(this)
             if (mode == "mp3") {
-                addOption("-x")
-                addOption("--audio-format", "mp3")
-                addOption("--audio-quality", "0")
+                addOption("-x"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
+                if (!formatId.isNullOrBlank()) addOption("-f", formatId)
             } else {
-                addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
+                addOption("-f", formatId?.takeIf { it.isNotBlank() } ?: "bestvideo+bestaudio/best")
                 addOption("--merge-output-format", "mp4")
             }
         }
-        DownloadDiagnostics.write(context, "EXECUTE begin mode=$mode")
-        val response = try {
-            youtubeDL.execute(request) { progress, eta, line ->
-                if (line.isNotBlank()) DownloadDiagnostics.write(context, "YT_DLP_STDOUT $line")
-                onProgress(progress.toInt().coerceIn(0, 100))
-            }
-        } catch (e: Exception) {
-            DownloadDiagnostics.write(context, "EXECUTE FAILED type=${e.javaClass.name} message=${e.message}\nstack=${e.stackTraceToString()}")
-            throw e
+        val response = youtubeDL.execute(request, null, true) { progress, _, line ->
+            if (line.isNotBlank()) DownloadDiagnostics.write(context, "YT_DLP_PROGRESS $line")
+            onProgress(ProgressParser.parse(line, progress))
         }
         DownloadDiagnostics.write(context, "EXECUTE EXIT exitCode=${response.exitCode} elapsedMs=${response.elapsedTime}")
-        DownloadDiagnostics.write(context, "YT_DLP_STDOUT_FULL\\n${response.out}")
-        DownloadDiagnostics.write(context, "YT_DLP_STDERR_FULL\\n${response.err}")
-        return outDir.listFiles()?.maxByOrNull { it.lastModified() } ?: error("No output file generated; yt-dlp exited ${response.exitCode}")
+        if (response.exitCode != 0) error("yt-dlp exited with code ${response.exitCode}: ${response.err.take(1000)}")
+        val file = outDir.listFiles()?.filter { it.isFile }?.maxByOrNull { it.lastModified() }
+            ?: error("No output file generated despite exitCode=0")
+        if (file.length() <= 0L) error("Downloaded file is empty")
+        return file
     }
 
-    private fun saveToDownloads(source: File, mimeType: String) {
+    private fun saveToDownloads(source: File, mimeType: String): Uri {
         val resolver = applicationContext.contentResolver
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, source.name)
@@ -104,13 +113,19 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 put(MediaStore.Downloads.IS_PENDING, 1)
             }
         }
-        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: error("MediaStore insert returned null")
-        resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
-            ?: error("Could not open output stream for Downloads")
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            values.clear()
-            values.put(MediaStore.Downloads.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: error("MediaStore insert returned null")
+        try {
+            resolver.openOutputStream(uri)?.use { out -> source.inputStream().use { it.copyTo(out) } }
+                ?: error("Could not open output stream for Downloads")
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val publish = ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }
+                if (resolver.update(uri, publish, null, null) <= 0) error("Could not publish MediaStore item")
+            }
+            return uri
+        } catch (e: Exception) {
+            runCatching { resolver.delete(uri, null, null) }
+            throw e
         }
     }
 
@@ -134,5 +149,8 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
     companion object {
         const val KEY_URL = "url"
         const val KEY_MODE = "mode"
+        const val KEY_FORMAT = "format"
+        const val KEY_RESULT_URI = "result_uri"
+        const val TAG_DOWNLOAD = "aboadam_download"
     }
 }

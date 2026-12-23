@@ -9,8 +9,8 @@ android {
         applicationId = "com.aboadam.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.1.3"
+        versionCode = 6
+        versionName = "1.1.4"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -29,6 +29,8 @@ android {
 dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.fragment:fragment-ktx:1.8.5")
+    implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

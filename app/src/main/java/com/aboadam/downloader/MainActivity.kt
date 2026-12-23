@@ -1,172 +1,317 @@
 package com.aboadam.downloader
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.LinearLayout
-import android.widget.RadioGroup
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.fragment.app.Fragment
+import androidx.viewpager2.adapter.FragmentStateAdapter
+import androidx.viewpager2.widget.ViewPager2
 import androidx.work.Data
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.textfield.TextInputEditText
 import com.yausername.youtubedl_android.YoutubeDL
 import java.io.File
+import java.util.concurrent.Executors
 
 class MainActivity : AppCompatActivity() {
+    private lateinit var pager: ViewPager2
     private var pendingUrl: String? = null
-    private var pendingMode: String = MODE_VIDEO
+    private var pendingMode = MODE_VIDEO
+    private var pendingFormat: String? = null
+    private val executor = Executors.newSingleThreadExecutor()
 
-    private val requestNotificationPermission =
-        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-            if (!granted) Toast.makeText(this, "بدون إذن الإشعارات، شريط تقدم التحميل في الخلفية مش هيظهر.", Toast.LENGTH_LONG).show()
-            pendingUrl?.let { enqueueDownload(it, pendingMode); pendingUrl = null }
-        }
+    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (!granted) Toast.makeText(this, "قد لا يظهر إشعار تقدم التحميل.", Toast.LENGTH_LONG).show()
+        pendingUrl?.let { enqueueDownload(it, pendingMode, pendingFormat) }
+        pendingUrl = null
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        val etUrl = findViewById<TextInputEditText>(R.id.etUrl)
-        val rgMode = findViewById<RadioGroup>(R.id.rgMode)
-        findViewById<MaterialButton>(R.id.btnUpdateEngine).setOnClickListener { updateYtDlpEngine() }
-        findViewById<MaterialButton>(R.id.btnDiagnostics).setOnClickListener { showDiagnostics() }
-        findViewById<MaterialButton>(R.id.btnAccessSettings).setOnClickListener { showAccessSettings() }
-        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)?.let { etUrl.setText(it.trim()) }
-        }
-        findViewById<MaterialButton>(R.id.btnDownload).setOnClickListener {
-            val url = etUrl.text?.toString()?.trim().orEmpty()
-            if (url.isEmpty()) {
-                Toast.makeText(this, getString(R.string.err_empty_url), Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
+        pager = findViewById(R.id.viewPager)
+        pager.adapter = TabsAdapter(this)
+        val nav = findViewById<BottomNavigationView>(R.id.bottomNavigation)
+        nav.menu.add(0, TAB_HOME, 0, "الرئيسية").setIcon(android.R.drawable.ic_menu_view)
+        nav.menu.add(0, TAB_DOWNLOADS, 1, "التحميلات").setIcon(android.R.drawable.stat_sys_download_done)
+        nav.menu.add(0, TAB_SETTINGS, 2, "الإعدادات").setIcon(android.R.drawable.ic_menu_preferences)
+        nav.setOnItemSelectedListener { item ->
+            pager.currentItem = when (item.itemId) {
+                TAB_DOWNLOADS -> 1
+                TAB_SETTINGS -> 2
+                else -> 0
             }
-            val mode = if (rgMode.checkedRadioButtonId == R.id.rbMp3) MODE_MP3 else MODE_VIDEO
-            startDownloadWithNotificationCheck(url, mode)
+            true
+        }
+        pager.registerOnPageChangeCallback(object : ViewPager2.OnPageChangeCallback() {
+            override fun onPageSelected(position: Int) {
+                nav.menu.findItem(intArrayOf(TAB_HOME, TAB_DOWNLOADS, TAB_SETTINGS)[position])?.isChecked = true
+            }
+        })
+        nav.selectedItemId = TAB_HOME
+    }
+
+    fun previewFormats(url: String) {
+        Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
+        executor.execute {
+            try {
+                val context = applicationContext
+                YoutubeDL.getInstance().init(context)
+                val request = com.yausername.youtubedl_android.YoutubeDLRequest(url)
+                CookiesManager.read(context)?.let { request.addOption("--cookies", it.absolutePath) }
+                val headers = getSharedPreferences("downloader_private_settings", MODE_PRIVATE)
+                    .getString("http_headers", "").orEmpty()
+                headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
+                    .forEach { request.addOption("--add-headers", it) }
+                val info = YoutubeDL.getInstance().getInfo(request)
+                runOnUiThread { FormatPreviewSheet.show(this, info) { format, mode -> startDownload(url, mode, format) } }
+            } catch (e: Exception) {
+                DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
+                runOnUiThread { Toast.makeText(this, "تعذر جلب الصيغ: ${e.message}", Toast.LENGTH_LONG).show() }
+            }
         }
     }
 
-    private fun startDownloadWithNotificationCheck(url: String, mode: String) {
+    fun startDownload(url: String, mode: String, format: String? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingUrl = url
             pendingMode = mode
-            requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else enqueueDownload(url, mode)
+            pendingFormat = format
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else enqueueDownload(url, mode, format)
     }
 
-    private fun showAccessSettings() {
+    private fun enqueueDownload(url: String, mode: String, format: String?) {
+        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
+            .setInputData(Data.Builder().putString(DownloadWorker.KEY_URL, url)
+                .putString(DownloadWorker.KEY_MODE, mode).putString(DownloadWorker.KEY_FORMAT, format).build())
+            .addTag(DownloadWorker.TAG_DOWNLOAD)
+            .build()
+        WorkManager.getInstance(this).enqueue(request)
+        Toast.makeText(this, "تمت إضافة التحميل إلى القائمة", Toast.LENGTH_SHORT).show()
+        WorkManager.getInstance(this).getWorkInfoByIdLiveData(request.id).observe(this) { info ->
+            when (info?.state) {
+                WorkInfo.State.SUCCEEDED -> Toast.makeText(this, "اكتمل التحميل والحفظ بنجاح", Toast.LENGTH_LONG).show()
+                WorkInfo.State.FAILED -> Toast.makeText(this, "فشل التحميل؛ راجع سجل التشخيص", Toast.LENGTH_LONG).show()
+                else -> Unit
+            }
+        }
+    }
+
+    fun cancelDownload(id: String) {
+        runCatching { WorkManager.getInstance(this).cancelWorkById(java.util.UUID.fromString(id)) }
+        Toast.makeText(this, "تم طلب إلغاء التحميل", Toast.LENGTH_SHORT).show()
+    }
+
+    fun openFile(uri: String, mime: String) {
+        try {
+            val intent = Intent(Intent.ACTION_VIEW).setDataAndType(android.net.Uri.parse(uri), mime)
+                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            startActivity(intent)
+        } catch (e: Exception) {
+            Toast.makeText(this, "لا يوجد تطبيق مناسب لفتح الملف", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun showAccessSettings() {
         val prefs = getSharedPreferences("downloader_private_settings", MODE_PRIVATE)
-        val cookiesFile = File(noBackupFilesDir, "cookies.txt")
         val cookies = EditText(this).apply {
-            minLines = 5
-            maxLines = 9
+            minLines = 5; maxLines = 9
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            hint = "Netscape cookies.txt content (اختياري)"
-            setText(cookiesFile.takeIf { it.exists() }?.readText().orEmpty())
+            hint = "Netscape cookies.txt"
+            setText(CookiesManager.read(this@MainActivity)?.readText().orEmpty())
         }
         val headers = EditText(this).apply {
-            minLines = 3
-            maxLines = 6
+            minLines = 3; maxLines = 5
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_MULTI_LINE
-            hint = "Referer: https://www.facebook.com/\\nUser-Agent: ..."
+            hint = "Referer: https://example.com"
             setText(prefs.getString("http_headers", "").orEmpty())
         }
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(40, 8, 40, 8)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(32, 8, 32, 8)
             addView(TextView(this@MainActivity).apply { text = "Cookies بصيغة Netscape" })
             addView(cookies)
-            addView(TextView(this@MainActivity).apply { text = "Headers — كل Header في سطر (Name: Value)" })
+            addView(TextView(this@MainActivity).apply { text = "HTTP Headers" })
             addView(headers)
         }
-        AlertDialog.Builder(this)
-            .setTitle("إعدادات الوصول للمواقع")
-            .setMessage("استخدم Cookies تملكها أو تملك حق استخدامها. تُحفظ محليًا داخل مساحة التطبيق الخاصة ولا تُضاف إلى سجل التشخيص.")
-            .setView(layout)
-            .setPositiveButton("حفظ") { _, _ ->
+        AlertDialog.Builder(this).setTitle("إعدادات الوصول")
+            .setMessage("تُحفظ ملفات cookies.txt محليًا في مساحة noBackupFilesDir الخاصة بالتطبيق.")
+            .setView(panel).setPositiveButton("حفظ") { _, _ ->
                 runCatching {
-                    if (cookies.text.isNullOrBlank()) cookiesFile.delete()
-                    else cookiesFile.writeText(cookies.text.toString())
+                    CookiesManager.write(this, cookies.text.toString())
                     prefs.edit().putString("http_headers", headers.text.toString()).apply()
-                    Toast.makeText(this, "تم حفظ الإعدادات محليًا", Toast.LENGTH_SHORT).show()
-                }.onFailure { Toast.makeText(this, "تعذر حفظ الإعدادات: ${it.message}", Toast.LENGTH_LONG).show() }
-            }
-            .setNegativeButton("إلغاء", null).show()
+                    Toast.makeText(this, "تم الحفظ", Toast.LENGTH_SHORT).show()
+                }.onFailure { Toast.makeText(this, it.message, Toast.LENGTH_LONG).show() }
+            }.setNegativeButton("إلغاء", null).show()
     }
 
-    private fun showDiagnostics() {
-        val logView = TextView(this).apply {
-            text = DownloadDiagnostics.read(this@MainActivity)
-            textSize = 12f
-            setTextIsSelectable(true)
-            setPadding(24, 16, 24, 16)
-        }
-        val scroll = ScrollView(this).apply { addView(logView) }
-        AlertDialog.Builder(this)
-            .setTitle("سجل تشخيص التنزيل")
-            .setView(scroll)
-            .setPositiveButton("نسخ السجل") { _, _ ->
-                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("AboAdam Downloader diagnostics", logView.text))
-                Toast.makeText(this, "تم نسخ السجل", Toast.LENGTH_SHORT).show()
-            }
-            .setNeutralButton("مسح السجل") { _, _ ->
-                DownloadDiagnostics.clear(this)
-                Toast.makeText(this, "تم مسح السجل", Toast.LENGTH_SHORT).show()
-            }
-            .setNegativeButton("إغلاق", null).show()
-    }
-
-    private fun updateYtDlpEngine() {
-        Thread {
+    fun updateEngine() {
+        executor.execute {
             try {
                 YoutubeDL.getInstance().init(applicationContext)
                 com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
-                val before = YoutubeDL.versionName(applicationContext).orEmpty()
-                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE begin currentVersion=$before")
+                val before = EngineVersionHelper.get(applicationContext)
+                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE begin version=$before")
                 val status = YoutubeDL.getInstance().updateYoutubeDL(applicationContext)
-                val after = YoutubeDL.versionName(applicationContext).orEmpty()
-                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE result=$status before=$before after=$after ffmpeg=initialized")
-                runOnUiThread {
-                    Toast.makeText(this, "yt-dlp: $status\\nقبل: $before\\nبعد: $after\\nFFmpeg: initialized", Toast.LENGTH_LONG).show()
-                }
+                val after = EngineVersionHelper.get(applicationContext)
+                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE result=$status before=$before after=$after")
+                runOnUiThread { Toast.makeText(this, "المحرك: $status\nالإصدار: $after", Toast.LENGTH_LONG).show() }
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE FAILED ${e.stackTraceToString()}")
                 runOnUiThread { Toast.makeText(this, "فشل تحديث المحرك: ${e.message}", Toast.LENGTH_LONG).show() }
             }
-        }.start()
+        }
     }
 
-    private fun enqueueDownload(url: String, mode: String) {
-        val request = OneTimeWorkRequestBuilder<DownloadWorker>()
-            .setInputData(Data.Builder().putString(DownloadWorker.KEY_URL, url).putString(DownloadWorker.KEY_MODE, mode).build())
-            .build()
-        WorkManager.getInstance(this).enqueue(request)
-        WorkManager.getInstance(this).getWorkInfoByIdLiveData(request.id).observe(this) { info ->
-            info ?: return@observe
-            when (info.state) {
-                WorkInfo.State.SUCCEEDED -> Toast.makeText(this, "تم التحميل وحفظ الملف في Downloads/AboAdamDownloader", Toast.LENGTH_LONG).show()
-                WorkInfo.State.FAILED -> Toast.makeText(this, "فشل التحميل. افتح سجل التشخيص لمعرفة الخطأ الحقيقي.", Toast.LENGTH_LONG).show()
-                else -> Unit
-            }
+    fun showDiagnostics() {
+        val view = TextView(this).apply {
+            text = DownloadDiagnostics.read(this@MainActivity); textSize = 11f
+            setTextIsSelectable(true); setPadding(24, 16, 24, 16)
         }
-        Toast.makeText(this, getString(R.string.queued_msg), Toast.LENGTH_SHORT).show()
+        AlertDialog.Builder(this).setTitle("سجل التشخيص").setView(android.widget.ScrollView(this).apply { addView(view) })
+            .setPositiveButton("نسخ") { _, _ ->
+                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("AboAdam diagnostics", view.text))
+            }.setNeutralButton("مسح") { _, _ -> DownloadDiagnostics.clear(this) }
+            .setNegativeButton("إغلاق", null).show()
+    }
+
+    private class TabsAdapter(activity: AppCompatActivity) : FragmentStateAdapter(activity) {
+        override fun getItemCount() = 3
+        override fun createFragment(position: Int): Fragment = when (position) {
+            1 -> DownloadsFragment()
+            2 -> SettingsFragment()
+            else -> HomeFragment()
+        }
     }
 
     companion object {
         const val MODE_VIDEO = "video"
         const val MODE_MP3 = "mp3"
+        const val TAB_HOME = 101
+        const val TAB_DOWNLOADS = 102
+        const val TAB_SETTINGS = 103
+    }
+}
+
+private fun page(context: Context, title: String): LinearLayout = LinearLayout(context).apply {
+    orientation = LinearLayout.VERTICAL
+    setPadding(24, 24, 24, 16)
+    addView(TextView(context).apply { text = title; textSize = 24f; gravity = Gravity.CENTER_VERTICAL })
+}
+
+class HomeFragment : Fragment() {
+    override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
+        val activity = requireActivity() as MainActivity
+        val root = page(requireContext(), "AboAdam Downloader")
+        val url = EditText(requireContext()).apply {
+            hint = "الصق رابط الفيديو هنا"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(true)
+            val shared = activity.intent?.getStringExtra(Intent.EXTRA_TEXT)
+            if (!shared.isNullOrBlank()) setText(shared.trim())
+        }
+        root.addView(url, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        root.addView(TextView(requireContext()).apply {
+            text = "استخرج الصيغ أولًا لمعاينة الجودة والصوت قبل التنزيل."
+            textSize = 13f
+        })
+        root.addView(MaterialButton(requireContext()).apply {
+            text = "معاينة الفيديو واختيار الجودة"
+            setOnClickListener {
+                val value = url.text.toString().trim()
+                if (value.isBlank()) Toast.makeText(context, "أدخل رابطًا أولًا", Toast.LENGTH_SHORT).show()
+                else activity.previewFormats(value)
+            }
+        })
+        root.addView(MaterialButton(requireContext()).apply {
+            text = "تنزيل تلقائي بأفضل جودة"
+            setOnClickListener {
+                val value = url.text.toString().trim()
+                if (value.isBlank()) Toast.makeText(context, "أدخل رابطًا أولًا", Toast.LENGTH_SHORT).show()
+                else activity.startDownload(value, MainActivity.MODE_VIDEO)
+            }
+        })
+        root.addView(TextView(requireContext()).apply {
+            text = "المحرك: ${EngineVersionHelper.get(requireContext())}"
+            textSize = 12f
+        })
+        return root
+    }
+}
+
+class DownloadsFragment : Fragment() {
+    override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
+        val ctx = requireContext()
+        val root = page(ctx, "التحميلات والسجل")
+        val refresh = MaterialButton(ctx).apply { text = "تحديث القائمة" }
+        val list = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(refresh)
+        root.addView(list)
+        fun render() {
+            list.removeAllViews()
+            val wm = WorkManager.getInstance(ctx)
+            val active = runCatching { wm.getWorkInfosByTag(DownloadWorker.TAG_DOWNLOAD).get() }.getOrDefault(emptyList())
+            active.filter { !it.state.isFinished }.forEach { work ->
+                val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(TextView(ctx).apply {
+                    text = "تحميل نشط • ${work.state} • ${work.progress.getInt("progress", 0)}%"
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(MaterialButton(ctx).apply {
+                    text = "إلغاء"; setOnClickListener { (activity as MainActivity).cancelDownload(work.id.toString()); render() }
+                })
+                list.addView(row)
+            }
+            list.addView(TextView(ctx).apply { text = "السجل المكتمل"; textSize = 18f })
+            HistoryStore.all(ctx).forEach { item ->
+                val uri = item.optString("uri")
+                val mime = item.optString("mime", "application/octet-stream")
+                val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(TextView(ctx).apply {
+                    text = "${item.optString("title")}\n${item.optLong("size") / 1048576} MB"
+                }, LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(MaterialButton(ctx).apply {
+                    text = "فتح"; setOnClickListener { (activity as MainActivity).openFile(uri, mime) }
+                })
+                list.addView(row)
+            }
+        }
+        refresh.setOnClickListener { render() }
+        render()
+        return root
+    }
+}
+
+class SettingsFragment : Fragment() {
+    override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
+        val activity = requireActivity() as MainActivity
+        val root = page(requireContext(), "الإعدادات")
+        root.addView(TextView(requireContext()).apply { text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}" })
+        root.addView(MaterialButton(requireContext()).apply { text = "Cookies / Headers"; setOnClickListener { activity.showAccessSettings() } })
+        root.addView(MaterialButton(requireContext()).apply { text = "تحديث محرك yt-dlp"; setOnClickListener { activity.updateEngine() } })
+        root.addView(MaterialButton(requireContext()).apply { text = "سجل التشخيص"; setOnClickListener { activity.showDiagnostics() } })
+        return root
     }
 }
