@@ -235,20 +235,8 @@ class MaterialHomeFragment : Fragment() {
                 val bitmap = runCatching { URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
                 if (bitmap != null && isAdded) activity?.runOnUiThread { previewImage?.setImageBitmap(bitmap) }
             }.start()
-            val formats = info.formats.orEmpty()
-            val muxed = formats.firstOrNull { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true && !it.acodec.isNullOrBlank() }
-            val videoOnly = formats.filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true && it.height > 0 }.maxByOrNull { it.height }
-            val audioOnly = formats.filter { !it.url.isNullOrBlank() && (it.vcodec == "none" || it.height == 0) && !it.acodec.isNullOrBlank() }.maxByOrNull { it.abr }
-            val previewVideoUrl = muxed?.url ?: videoOnly?.url ?: info.url
-            val previewAudioUrl = if (muxed == null) audioOnly?.url else null
-            val pv = playerView
-            if (pv != null && !previewVideoUrl.isNullOrBlank()) {
-                pv.visibility = View.VISIBLE
-                if (playerController == null) {
-                    playerController = PreviewPlayerController(requireContext().applicationContext).also { it.attach(pv) }
-                }
-                playerController?.loadStream(previewVideoUrl, previewAudioUrl)
-            }
+            // Metadata extraction must never start media playback. Keep preview silent and static.
+            playerView?.visibility = View.GONE
             if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode -> host.startDownload(url, mode, format) }
         })
     }
