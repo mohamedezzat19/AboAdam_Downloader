@@ -231,7 +231,7 @@ class MainActivity : AppCompatActivity() {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(Data.Builder().putString(DownloadWorker.KEY_URL, url)
                                 .putString(DownloadWorker.KEY_MODE, mode).putString(DownloadWorker.KEY_FORMAT, format)
-                .putStringArray(DownloadWorker.KEY_EXTRA_OPTIONS, extraOptions).build())
+                .putStringArray(DownloadWorker.KEY_EXTRA_OPTIONS, extraOptions.map { it as String? }.toTypedArray()).build())
             .addTag(DownloadWorker.TAG_DOWNLOAD)
             .build()
         WorkManager.getInstance(this).enqueue(request)
