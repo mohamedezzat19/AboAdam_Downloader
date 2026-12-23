@@ -21,6 +21,7 @@ import androidx.fragment.app.Fragment
 import androidx.core.content.ContextCompat
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.progressindicator.LinearProgressIndicator
 import androidx.media3.ui.PlayerView
 import com.yausername.youtubedl_android.mapper.VideoInfo
@@ -45,8 +46,8 @@ class MaterialHomeFragment : Fragment() {
         radius = dp(22).toFloat()
         cardElevation = 0f
         strokeWidth = dp(1)
-        strokeColor = ContextCompat.getColor(context, com.google.android.material.R.color.material_dynamic_neutral_variant50)
-        setCardBackgroundColor(ContextCompat.getColor(context, com.google.android.material.R.color.material_dynamic_surface_container_low))
+        strokeColor = MaterialColors.getColor(context, com.google.android.material.R.attr.colorOutlineVariant, android.graphics.Color.LTGRAY)
+        setCardBackgroundColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerLow, android.graphics.Color.WHITE))
     }
 
     private fun text(context: Context, value: String, size: Float = 14f, bold: Boolean = false) =
@@ -54,7 +55,7 @@ class MaterialHomeFragment : Fragment() {
             text = value
             textSize = size
             if (bold) setTypeface(typeface, android.graphics.Typeface.BOLD)
-            setTextColor(androidx.core.content.res.ResourcesCompat.getColor(resources, com.google.android.material.R.color.material_dynamic_on_surface, null))
+            setTextColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorOnSurface, android.graphics.Color.BLACK))
         }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
@@ -97,7 +98,7 @@ class MaterialHomeFragment : Fragment() {
         val thumb = ImageView(context).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(190))
             scaleType = ImageView.ScaleType.CENTER_CROP
-            setBackgroundColor(ContextCompat.getColor(context, com.google.android.material.R.color.material_dynamic_surface_container_high))
+            setBackgroundColor(MaterialColors.getColor(context, com.google.android.material.R.attr.colorSurfaceContainerHigh, android.graphics.Color.LTGRAY))
         }
         previewImage = thumb
         val title = text(context, "جاري تجهيز المعاينة...", 15f, true).apply {
@@ -236,13 +237,19 @@ class MaterialHomeFragment : Fragment() {
                 val bitmap = runCatching { URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
                 if (bitmap != null && isAdded) activity?.runOnUiThread { previewImage?.setImageBitmap(bitmap) }
             }.start()
+            val formats = info.formats.orEmpty()
+            val muxed = formats.firstOrNull { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true && !it.acodec.isNullOrBlank() }
+            val videoOnly = formats.filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true && it.height > 0 }.maxByOrNull { it.height }
+            val audioOnly = formats.filter { !it.url.isNullOrBlank() && (it.vcodec == "none" || it.height == 0) && !it.acodec.isNullOrBlank() }.maxByOrNull { it.abr }
+            val previewVideoUrl = muxed?.url ?: videoOnly?.url ?: info.url
+            val previewAudioUrl = if (muxed == null) audioOnly?.url else null
             val pv = playerView
-            if (pv != null && !info.url.isNullOrBlank()) {
+            if (pv != null && !previewVideoUrl.isNullOrBlank()) {
                 pv.visibility = View.VISIBLE
                 if (playerController == null) {
                     playerController = PreviewPlayerController(requireContext().applicationContext).also { it.attach(pv) }
                 }
-                playerController?.loadStream(info.url)
+                playerController?.loadStream(previewVideoUrl, previewAudioUrl)
             }
             if (showSheet) FormatPreviewSheet.show(requireContext(), info) { format, mode -> host.startDownload(url, mode, format) }
         }, showSheet = false)
