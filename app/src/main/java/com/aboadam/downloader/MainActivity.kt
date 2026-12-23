@@ -79,8 +79,8 @@ class MainActivity : AppCompatActivity() {
         nav.selectedItemId = TAB_HOME
     }
 
-    fun previewFormats(url: String, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null) {
-        Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
+    fun previewFormats(url: String, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null, showSheet: Boolean = true) {
+        if (showSheet) Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
                 val context = applicationContext
@@ -121,7 +121,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 runOnUiThread {
                     onInfo?.invoke(extractedInfo)
-                    FormatPreviewSheet.show(this, extractedInfo) { format, mode -> startDownload(url, mode, format) }
+                    if (showSheet) FormatPreviewSheet.show(this, extractedInfo) { format, mode -> startDownload(url, mode, format) }
                 }
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
@@ -240,7 +240,7 @@ class MainActivity : AppCompatActivity() {
         override fun createFragment(position: Int): Fragment = when (position) {
             1 -> DownloadsFragment()
             2 -> SettingsFragment()
-            else -> HomeFragment()
+            else -> MaterialHomeFragment()
         }
     }
 
