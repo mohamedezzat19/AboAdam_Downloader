@@ -187,7 +187,7 @@ class MaterialHomeFragment : Fragment() {
             textSize = 12f
             minWidth = dp(0)
             minimumWidth = dp(0)
-            icon = ContextCompat.getDrawable(context, android.R.drawable.ic_lock_silent_mode_off)
+            icon = ContextCompat.getDrawable(context, R.drawable.ic_music_note)
             iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
             iconPadding = dp(5)
             setTextColor(android.graphics.Color.WHITE)
@@ -195,14 +195,14 @@ class MaterialHomeFragment : Fragment() {
             cornerRadius = dp(12)
             contentDescription = "جودات الصوت والموسيقى"
         }
-        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(42), dp(42)))
-        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(48), dp(48)))
+        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
             marginStart = dp(8)
         })
         previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END
-        ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+        ).apply { setMargins(dp(12), dp(12), dp(12), dp(52)) })
         previewCard.addView(previewFrame)
         root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
             topMargin = dp(4)
@@ -247,12 +247,14 @@ class MaterialHomeFragment : Fragment() {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
                 pendingPreview?.let(handler::removeCallbacks)
-                val value = s?.toString()?.trim().orEmpty()
-                if (value.isBlank() || !value.startsWith("http", true)) return
-                pendingPreview = Runnable { requestPreview(false) }
-                handler.postDelayed(pendingPreview!!, 650)
+                // While the user is composing a URL, keep the screen minimal:
+                // header + URL bar only. Extraction starts only after explicit OK/IME Done.
+                showTypingOnlyUi()
             }
             override fun afterTextChanged(s: Editable?) = Unit
+        }
+        input.setOnFocusChangeListener { _, hasFocus ->
+            if (hasFocus) showTypingOnlyUi()
         }
         input.setOnEditorActionListener { _, actionId, _ ->
             if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
@@ -261,14 +263,31 @@ class MaterialHomeFragment : Fragment() {
             } else false
         }
         input.addTextChangedListener(watcher)
-        if (input.text.isNotBlank()) input.post { requestPreview(false) }
+        if (input.text.isNotBlank()) input.post { submitUrl(input) }
         return root
+    }
+
+    private fun showTypingOnlyUi() {
+        statusView?.visibility = View.GONE
+        previewCardView?.visibility = View.GONE
+        playerView?.visibility = View.GONE
+        activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.GONE
+        pendingPreview?.let(handler::removeCallbacks)
+        pendingPreview = null
+        stopShimmer()
+    }
+
+    private fun showExtractionUi() {
+        statusView?.visibility = View.VISIBLE
+        previewCardView?.visibility = View.VISIBLE
+        activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
     }
 
     private fun submitUrl(input: EditText) {
         val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(input.windowToken, 0)
         input.clearFocus()
+        showExtractionUi()
         requestPreview(false)
     }
 
@@ -334,6 +353,8 @@ class MaterialHomeFragment : Fragment() {
         statusView?.text = "جاري جلب بيانات الفيديو والصيغ"
         startShimmer()
         previewCardView?.visibility = View.VISIBLE
+        statusView?.visibility = View.VISIBLE
+        activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
         playerView?.visibility = View.GONE
         val host = activity as? MainActivity ?: return
         host.previewFormats(url, showSheet = false, onInfo = { info ->
@@ -381,6 +402,7 @@ class MaterialHomeFragment : Fragment() {
         urlInput = null
         previewStreamUrl = null
         shimmerOverlay = null
+        activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
         super.onDestroyView()
     }
 }
