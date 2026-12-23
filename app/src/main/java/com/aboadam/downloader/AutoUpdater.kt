@@ -34,22 +34,49 @@ class AutoUpdater(
     suspend fun checkForUpdates(currentVersion: String): UpdateInfo? =
         withContext(Dispatchers.IO) {
             runCatching {
-                val baseUrl = context.getSharedPreferences(
-                    "downloader_private_settings", Context.MODE_PRIVATE
-                ).getString("updates_worker_url", "").orEmpty().trim().trimEnd('/')
-                if (baseUrl.isBlank() || !baseUrl.startsWith("https://")) return@withContext null
-                val request = Request.Builder().url("$baseUrl/updates/latest")
-                    .header("Accept", "application/json")
+                // Public GitHub Releases API: no Worker URL or embedded token required.
+                val apiUrl = "https://api.github.com/repos/$githubOwner/$githubRepo/releases/latest"
+                val request = Request.Builder()
+                    .url(apiUrl)
+                    .header("Accept", "application/vnd.github+json")
+                    .header("X-GitHub-Api-Version", "2022-11-28")
+                    .header("User-Agent", "AboAdam-Downloader-Android")
                     .build()
+
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) return@withContext null
                     val json = JSONObject(response.body?.string() ?: return@withContext null)
-                    val version = json.optString("version").ifBlank {
-                        json.optString("latestVersion")
-                    }.removePrefix("v").trim()
-                    val downloadUrl = json.optString("downloadUrl").takeIf { it.startsWith("https://") }
-                    if (downloadUrl != null && version.isNotBlank() && isNewerVersion(version, currentVersion)) {
-                        UpdateInfo(version, json.optString("changelog", "تحسينات وإصلاحات"), downloadUrl)
+                    if (json.optBoolean("draft", false) || json.optBoolean("prerelease", false)) {
+                        return@withContext null
+                    }
+
+                    val version = json.optString("tag_name")
+                        .removePrefix("v")
+                        .removePrefix("V")
+                        .trim()
+                    val assets = json.optJSONArray("assets") ?: return@withContext null
+                    var downloadUrl: String? = null
+                    for (index in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(index) ?: continue
+                        val name = asset.optString("name")
+                        val url = asset.optString("browser_download_url")
+                        if (name.endsWith(".apk", ignoreCase = true) &&
+                            url.startsWith("https://") &&
+                            asset.optLong("size", 0L) > 0L
+                        ) {
+                            downloadUrl = url
+                            break
+                        }
+                    }
+
+                    if (version.isNotBlank() && downloadUrl != null &&
+                        isNewerVersion(version, currentVersion)
+                    ) {
+                        UpdateInfo(
+                            version,
+                            json.optString("body").ifBlank { "تحسينات وإصلاحات" },
+                            downloadUrl
+                        )
                     } else null
                 }
             }.getOrNull()
