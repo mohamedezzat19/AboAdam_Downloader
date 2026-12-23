@@ -170,9 +170,7 @@ class MaterialHomeFragment : Fragment() {
                 val url = currentUrl()
                 if (url.isBlank()) Toast.makeText(context, "الصق رابط الفيديو أولًا", Toast.LENGTH_SHORT).show()
                 else {
-                    val info = latestInfo
-                    if (info != null) FormatPreviewSheet.show(context, info) { format, mode -> activity.startDownload(url, mode, format) }
-                    else activity.startDownload(url, selectedMode, null)
+                    activity.startDownload(url, selectedMode, null)
                 }
             }
         }
