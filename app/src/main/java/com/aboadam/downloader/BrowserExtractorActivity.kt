@@ -33,6 +33,8 @@ class BrowserExtractorActivity : Activity() {
     private lateinit var results:LinearLayout
     private lateinit var status:TextView
     @Volatile private var pageUrl=""
+    private var webUserAgent=""
+    private val quickFallbackPages=HashSet<String>()
     @Volatile private var pageTitle="فيديو من المتصفح"
     private var selected:MediaItem?=null
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
@@ -54,10 +56,11 @@ class BrowserExtractorActivity : Activity() {
         root.addView(row)
         web=WebView(this).apply{
             settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.mediaPlaybackRequiresUserGesture=true
+            webUserAgent=settings.userAgentString
             addJavascriptInterface(Bridge(),"AboAdamBridge");webChromeClient=WebChromeClient()
             webViewClient=object:WebViewClient(){
                 override fun onPageStarted(view:WebView?,url:String?,favicon:android.graphics.Bitmap?){super.onPageStarted(view,url,favicon);if(!url.isNullOrBlank()){pageUrl=url;address.setText(url);status.text="جاري فحص مشغل الصفحة وطلبات الفيديو..."}}
-                override fun onPageFinished(view:WebView?,url:String?){super.onPageFinished(view,url);if(!url.isNullOrBlank())pageUrl=url;view?.evaluateJavascript(SNIFFER,null);status.text="شغّل الفيديو داخل الصفحة إذا لم تظهر روابط بعد."}
+                override fun onPageFinished(view:WebView?,url:String?){super.onPageFinished(view,url);if(!url.isNullOrBlank()){pageUrl=url;runQuickFallback(url)};view?.evaluateJavascript(SNIFFER,null);status.text="شغّل الفيديو داخل الصفحة إذا لم تظهر روابط بعد."}
                 override fun shouldInterceptRequest(view:WebView?,request:WebResourceRequest?):android.webkit.WebResourceResponse?{
                     if(request!=null&&request.method.equals("GET",true)){
                         val u=request.url.toString()
@@ -98,6 +101,16 @@ class BrowserExtractorActivity : Activity() {
         }
     }
     private fun isHttp(u:String)=u.startsWith("http://",true)||u.startsWith("https://",true)
+    private fun runQuickFallback(url:String){
+        val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("")
+        if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com")||host=="threads.net"||host.endsWith(".threads.net")))return
+        synchronized(quickFallbackPages){if(!quickFallbackPages.add(url))return}
+        val cookies=runCatching{CookieManager.getInstance().getCookie(url)}.getOrNull()
+        FastMediaExtractor.extractDirectMedia(url,cookies,object:FastMediaExtractor.ExtractorCallback{
+            override fun onSuccess(videoUrl:String,platform:String){add(videoUrl,pageTitle,platform+" • استخراج صفحة احتياطي",1,"best",headers(emptyMap(),videoUrl))}
+            override fun onError(error:String){ }
+        })
+    }
     private fun isMediaRequest(u:String,h:Map<String,String>?):Boolean{
         if(!isHttp(u))return false
         val l=u.lowercase(Locale.ROOT)
@@ -111,7 +124,7 @@ class BrowserExtractorActivity : Activity() {
     private fun headers(src:Map<String,String>?,u:String):Map<String,String>{
         val out=linkedMapOf<String,String>()
         src?.forEach{(k,v)->val key=k.lowercase(Locale.ROOT);if(key in setOf("user-agent","referer","origin","accept","accept-language")&&v.length<=2048&&!v.contains('\r')&&!v.contains('\n'))out[key]=v}
-        if(!out.containsKey("user-agent"))out["user-agent"]=web.settings.userAgentString
+        if(!out.containsKey("user-agent"))out["user-agent"]=webUserAgent
         if(!out.containsKey("referer")&&pageUrl.isNotBlank())out["referer"]=pageUrl
         runCatching{val c=CookieManager.getInstance().getCookie(u);if(!c.isNullOrBlank()&&c.length<=8192&&!c.contains('\r')&&!c.contains('\n'))out["cookie"]=c}
         return out
