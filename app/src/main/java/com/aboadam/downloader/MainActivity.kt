@@ -91,10 +91,41 @@ class MainActivity : AppCompatActivity() {
                     .getString("http_headers", "").orEmpty()
                 headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
                     .forEach { request.addOption("--add-headers", it) }
-                val info = YoutubeDL.getInstance().getInfo(request)
+                DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR begin profile=${PlatformConfig.resolveProfile(url).name}")
+                var info: com.yausername.youtubedl_android.mapper.VideoInfo? = null
+                var lastError: Exception? = null
+                // A transient closed-process-stream error can occur while the embedded engine
+                // is starting or refreshing. Recreate the request and retry once.
+                repeat(2) { attempt ->
+                    if (info == null) {
+                        try {
+                            val retryRequest = com.yausername.youtubedl_android.YoutubeDLRequest(url)
+                            PlatformConfig.applyTo(retryRequest, url, context, includeDownloadDefaults = false)
+                            headers.lineSequence().map { it.trim() }.filter { it.isNotEmpty() && it.contains(':') }
+                                .forEach { retryRequest.addOption("--add-headers", it) }
+                            DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1}")
+                            info = YoutubeDL.getInstance().getInfo(retryRequest)
+                        } catch (failure: Exception) {
+                            lastError = failure
+                            DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR attempt=${attempt + 1} failed=${failure.javaClass.simpleName}: ${failure.message}")
+                            if (attempt == 0 && failure.message.orEmpty().contains("closed file", ignoreCase = true)) {
+                                Thread.sleep(500)
+                            }
+                        }
+                    }
+                }
+                val extractedInfo = info ?: throw (lastError ?: IllegalStateException("تعذر استخراج بيانات الفيديو"))
+                val playableFormats = extractedInfo.formats.orEmpty().count {
+                    it.vcodec?.contains("none", true) != true && (it.height > 0 || !it.vcodec.isNullOrBlank()) ||
+                        it.acodec?.isNotBlank() == true
+                }
+                DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR success title=${extractedInfo.title} formats=${extractedInfo.formats?.size ?: 0} playable=$playableFormats")
+                if (playableFormats == 0) {
+                    throw IllegalStateException("يوتيوب أعاد صور المعاينة فقط دون صيغ صوت أو فيديو. جرّب تسجيل الدخول عبر cookies.txt من إعدادات الوصول، ثم أعد المحاولة.")
+                }
                 runOnUiThread {
-                    onInfo?.invoke(info)
-                    FormatPreviewSheet.show(this, info) { format, mode -> startDownload(url, mode, format) }
+                    onInfo?.invoke(extractedInfo)
+                    FormatPreviewSheet.show(this, extractedInfo) { format, mode -> startDownload(url, mode, format) }
                 }
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
