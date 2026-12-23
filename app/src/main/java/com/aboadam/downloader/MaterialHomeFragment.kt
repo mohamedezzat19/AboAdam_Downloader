@@ -157,9 +157,9 @@ class MaterialHomeFragment : Fragment() {
         previewFrame.addView(shimmer, FrameLayout.LayoutParams(-1, -1))
 
         val title = text(context, "ستظهر صورة وعنوان الفيديو هنا", 14f, true).apply {
-            maxLines = 2
+            maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(12), dp(10), dp(112), dp(10))
             setBackgroundColor(0xB30B132B.toInt())
         }
         titleView = title
@@ -167,10 +167,10 @@ class MaterialHomeFragment : Fragment() {
 
         val qualityButtons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
+            gravity = Gravity.CENTER_VERTICAL or Gravity.END
         }
         val videoButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = "فيديو"
+            text = ""
             textSize = 12f
             minWidth = dp(0)
             minimumWidth = dp(0)
@@ -183,7 +183,7 @@ class MaterialHomeFragment : Fragment() {
             contentDescription = "جودات الفيديو"
         }
         val audioButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = "موسيقى"
+            text = ""
             textSize = 12f
             minWidth = dp(0)
             minimumWidth = dp(0)
@@ -195,13 +195,13 @@ class MaterialHomeFragment : Fragment() {
             cornerRadius = dp(12)
             contentDescription = "جودات الصوت والموسيقى"
         }
-        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(92), dp(42)))
-        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(100), dp(42)).apply {
+        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
             marginStart = dp(8)
         })
         previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.START
+            Gravity.BOTTOM or Gravity.END
         ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         previewCard.addView(previewFrame)
         root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
