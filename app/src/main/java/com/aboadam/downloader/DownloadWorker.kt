@@ -23,6 +23,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
         val formatId = inputData.getString(KEY_FORMAT)
+        val extraOptions = inputData.getStringArray(KEY_EXTRA_OPTIONS).orEmpty()
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
         DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
         return try {
@@ -92,6 +93,18 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
                 addOption("-f", formatId?.takeIf { it.isNotBlank() } ?: "bestvideo+bestaudio/best")
                 addOption("--merge-output-format", "mp4")
             }
+            var optionIndex = 0
+            while (optionIndex < extraOptions.size) {
+                val option = extraOptions[optionIndex]
+                val next = extraOptions.getOrNull(optionIndex + 1)
+                if (next != null && !next.startsWith("--")) {
+                    addOption(option, next)
+                    optionIndex += 2
+                } else {
+                    addOption(option)
+                    optionIndex += 1
+                }
+            }
         }
         val response = youtubeDL.execute(request, null, true) { progress, _, line ->
             if (line.isNotBlank()) DownloadDiagnostics.write(context, "YT_DLP_PROGRESS $line")
@@ -152,6 +165,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         const val KEY_URL = "url"
         const val KEY_MODE = "mode"
         const val KEY_FORMAT = "format"
+        const val KEY_EXTRA_OPTIONS = "extra_options"
         const val KEY_RESULT_URI = "result_uri"
         const val TAG_DOWNLOAD = "aboadam_download"
     }
