@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">أبو آدم Downloader</string>
+    <string name="app_name">أبو أدم Downloader</string>
     <string name="url_hint">الصق رابط الفيديو أو الصوت هنا</string>
     <string name="mode_video">فيديو (MP4)</string>
     <string name="mode_mp3">صوت (MP3)</string>

@@ -9,6 +9,9 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
+import android.text.Spannable
+import android.text.SpannableString
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -50,6 +53,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        findViewById<TextView>(R.id.tvBrandTitle).text = formatBrandTitle(this)
         pager = findViewById(R.id.viewPager)
         pager.adapter = TabsAdapter(this)
         val nav = findViewById<BottomNavigationView>(R.id.bottomNavigation)
@@ -216,16 +220,34 @@ class MainActivity : AppCompatActivity() {
     }
 }
 
+fun formatBrandTitle(context: Context): SpannableString {
+    val first = "أبو أدم "
+    val second = "Downloader"
+    val full = first + second
+    return SpannableString(full).apply {
+        setSpan(ForegroundColorSpan(ContextCompat.getColor(context, R.color.brand_red)),
+            0, first.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+        setSpan(ForegroundColorSpan(ContextCompat.getColor(context, R.color.brand_white)),
+            first.length, full.length, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
+    }
+}
+
 private fun page(context: Context, title: String): LinearLayout = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
-    setPadding(24, 24, 24, 16)
-    addView(TextView(context).apply { text = title; textSize = 24f; gravity = Gravity.CENTER_VERTICAL })
+    setPadding(20, 20, 20, 16)
+    setBackgroundColor(ContextCompat.getColor(context, R.color.bg_dark))
+    if (title.isNotBlank()) addView(TextView(context).apply {
+        text = title
+        textSize = 22f
+        setTextColor(ContextCompat.getColor(context, R.color.brand_white))
+        gravity = Gravity.CENTER_VERTICAL
+    })
 }
 
 class HomeFragment : Fragment() {
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
-        val root = page(requireContext(), "AboAdam Downloader")
+        val root = page(requireContext(), "")
         val url = EditText(requireContext()).apply {
             hint = "الصق رابط الفيديو هنا"
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
@@ -233,13 +255,27 @@ class HomeFragment : Fragment() {
             val shared = activity.intent?.getStringExtra(Intent.EXTRA_TEXT)
             if (!shared.isNullOrBlank()) setText(shared.trim())
         }
-        root.addView(url, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val urlCard = com.google.android.material.card.MaterialCardView(requireContext()).apply {
+            radius = 28f
+            cardElevation = 0f
+            setCardBackgroundColor(ContextCompat.getColor(context, R.color.surface_card))
+            strokeWidth = 0
+            addView(url, com.google.android.material.card.MaterialCardView.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        url.setPadding(18, 18, 18, 18)
+        url.setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
+        url.setHintTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
+        root.addView(urlCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(TextView(requireContext()).apply {
-            text = "استخرج الصيغ أولًا لمعاينة الجودة والصوت قبل التنزيل."
+            text = "الصق رابط الفيديو أو الصوت، ثم اعرض الصيغ الحقيقية قبل التنزيل."
             textSize = 13f
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
+            setPadding(4, 14, 4, 10)
         })
         root.addView(MaterialButton(requireContext()).apply {
             text = "معاينة الفيديو واختيار الجودة"
+            setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.brand_red))
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
             setOnClickListener {
                 val value = url.text.toString().trim()
                 if (value.isBlank()) Toast.makeText(context, "أدخل رابطًا أولًا", Toast.LENGTH_SHORT).show()
@@ -248,6 +284,8 @@ class HomeFragment : Fragment() {
         })
         root.addView(MaterialButton(requireContext()).apply {
             text = "تنزيل تلقائي بأفضل جودة"
+            setBackgroundColor(ContextCompat.getColor(requireContext(), R.color.surface_card))
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.brand_white))
             setOnClickListener {
                 val value = url.text.toString().trim()
                 if (value.isBlank()) Toast.makeText(context, "أدخل رابطًا أولًا", Toast.LENGTH_SHORT).show()
@@ -257,6 +295,8 @@ class HomeFragment : Fragment() {
         root.addView(TextView(requireContext()).apply {
             text = "المحرك: ${EngineVersionHelper.get(requireContext())}"
             textSize = 12f
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
+            setPadding(4, 16, 4, 4)
         })
         return root
     }
