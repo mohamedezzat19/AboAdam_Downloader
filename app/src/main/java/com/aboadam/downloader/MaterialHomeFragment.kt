@@ -179,7 +179,11 @@ class MaterialHomeFragment : Fragment() {
         val title = text(context, "ستظهر صورة وعنوان الفيديو هنا", 14f, true).apply {
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setPadding(dp(12), dp(10), dp(112), dp(10))
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            includeFontPadding = false
+            setPadding(dp(12), dp(10), dp(14), dp(10))
             setBackgroundColor(0xB30B132B.toInt())
         }
         titleView = title
@@ -224,8 +228,8 @@ class MaterialHomeFragment : Fragment() {
         })
         previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.END
-        ).apply { setMargins(dp(12), dp(12), dp(12), dp(58)) })
+            Gravity.TOP or Gravity.END
+        ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         previewCard.addView(previewFrame)
         root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
             topMargin = dp(4)
