@@ -61,7 +61,7 @@ class MaterialHomeFragment : Fragment() {
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
         val context = requireContext()
-        val scroll = ScrollView(context).apply { fillViewport = true; clipToPadding = false }
+        val scroll = ScrollView(context).apply { isFillViewport = true; clipToPadding = false }
         val root = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(10), dp(18), dp(22))
@@ -77,7 +77,7 @@ class MaterialHomeFragment : Fragment() {
         val urlCard = card(context)
         val input = EditText(context).apply {
             hint = "https://www.youtube.com/watch?v=..."
-            singleLine = true
+            setSingleLine(true)
             textSize = 14f
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setPadding(dp(16), dp(13), dp(16), dp(13))
@@ -135,12 +135,12 @@ class MaterialHomeFragment : Fragment() {
             text = "صوت MP3"
             icon = ContextCompat.getDrawable(context, android.R.drawable.ic_lock_silent_mode_off)
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) }
-            setOnClickListener { selectedMode = MainActivity.MODE_MP3; updateModeButtons(videoButton, audioButton) }
         }
         modeRow.addView(videoButton)
         modeRow.addView(audioButton)
         root.addView(modeRow, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
         videoButton.setOnClickListener { selectedMode = MainActivity.MODE_VIDEO; updateModeButtons(videoButton, audioButton) }
+        audioButton.setOnClickListener { selectedMode = MainActivity.MODE_MP3; updateModeButtons(videoButton, audioButton) }
         videoButton.performClick()
 
         val qualityButton = MaterialButton(context).apply {
@@ -227,7 +227,7 @@ class MaterialHomeFragment : Fragment() {
         statusView?.text = "استخراج سريع للصيغ المتاحة"
         previewCardView?.visibility = View.VISIBLE
         val host = activity as? MainActivity ?: return
-        host.previewFormats(url, onInfo = { info ->
+        host.previewFormats(url, showSheet = false, onInfo = { info ->
             if (!isAdded) return@previewFormats
             latestInfo = info
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
