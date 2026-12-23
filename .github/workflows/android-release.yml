@@ -11,6 +11,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: aboadam-downloader-release-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -105,8 +109,21 @@ jobs:
           test -n "$VERSION_NAME"
           echo "version_name=$VERSION_NAME" >> "$GITHUB_OUTPUT"
 
+      - name: Confirm this is the latest main commit
+        id: branch_head
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          LATEST_SHA="$(git ls-remote origin refs/heads/main | awk '{print $1}')"
+          if [ "$LATEST_SHA" = "$GITHUB_SHA" ]; then
+            echo "is_latest=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "is_latest=false" >> "$GITHUB_OUTPUT"
+            echo "Skipping release because a newer main commit exists."
+          fi
+
       - name: Publish GitHub Release
-        if: startsWith(github.ref, 'refs/tags/') || github.ref == 'refs/heads/main'
+        if: startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && steps.branch_head.outputs.is_latest == 'true')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.app_version.outputs.version_name }}
