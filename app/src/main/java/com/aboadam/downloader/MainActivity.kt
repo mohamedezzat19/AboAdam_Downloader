@@ -166,7 +166,12 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    fun previewFormats(url: String, showSheet: Boolean = true, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null) {
+    fun previewFormats(
+        url: String,
+        showSheet: Boolean = true,
+        onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null,
+        onError: ((String) -> Unit)? = null
+    ) {
         if (showSheet) Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
         executor.execute {
             try {
@@ -212,7 +217,11 @@ class MainActivity : AppCompatActivity() {
                 }
             } catch (e: Exception) {
                 DownloadDiagnostics.write(applicationContext, "PREVIEW FAILED ${e.stackTraceToString()}")
-                runOnUiThread { Toast.makeText(this, "تعذر جلب الصيغ: ${e.message}", Toast.LENGTH_LONG).show() }
+                runOnUiThread {
+                    val message = "تعذر جلب الصيغ: ${e.message}"
+                    onError?.invoke(message)
+                    if (onError == null) Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
             }
         }
     }
@@ -553,9 +562,11 @@ class DownloadsFragment : Fragment() {
 class SettingsFragment : Fragment() {
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
-        val root = page(requireContext(), "الإعدادات")
+        val root = page(requireContext(), "الإعدادات").apply {
+            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        }
         root.addView(TextView(requireContext()).apply {
-            text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}\\nالتحديث تلقائي عند فتح التطبيق (كل 12 ساعة عند توفر اتصال)."
+            text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}\nالتحديث تلقائي عند فتح التطبيق (كل 12 ساعة عند توفر اتصال)."
             textSize = 13f
             setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
             setPadding(4, 8, 4, 16)

@@ -1,6 +1,11 @@
 package com.aboadam.downloader
 
 import android.content.Context
+import android.animation.ObjectAnimator
+import android.animation.ValueAnimator
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.widget.ImageButton
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +42,8 @@ class MaterialHomeFragment : Fragment() {
     private var statusView: TextView? = null
     private var urlInput: EditText? = null
     private var previewStreamUrl: String? = null
+    private var shimmerOverlay: View? = null
+    private var shimmerAnimator: ObjectAnimator? = null
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -79,7 +86,48 @@ class MaterialHomeFragment : Fragment() {
             if (!shared.isNullOrBlank()) setText(shared.trim())
         }
         urlInput = input
-        urlCard.addView(input, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        val urlRow = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+        }
+        urlRow.addView(input, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val clearButton = ImageButton(context).apply {
+            setImageResource(android.R.drawable.ic_menu_close_clear_cancel)
+            imageTintList = android.content.res.ColorStateList.valueOf(0xFFDCE6F7.toInt())
+            background = null
+            contentDescription = "مسح الرابط"
+            setOnClickListener {
+                input.text?.clear()
+                stopShimmer()
+                latestInfo = null
+                lastRequestedUrl = ""
+                previewStreamUrl = null
+                titleView?.text = "ستظهر صورة وعنوان الفيديو هنا"
+                statusView?.text = "الصق رابط فيديو لعرض المعاينة والجودات"
+                previewImage?.setImageDrawable(null)
+                playerView?.visibility = View.GONE
+                playerController?.pause()
+            }
+        }
+        urlRow.addView(clearButton, LinearLayout.LayoutParams(dp(36), dp(40)))
+        val okButton = com.google.android.material.button.MaterialButton(context).apply {
+            text = "OK"
+            minWidth = dp(48)
+            minimumWidth = dp(48)
+            setPadding(dp(8), 0, dp(8), 0)
+            insetTop = 0
+            insetBottom = 0
+            cornerRadius = dp(10)
+            textSize = 12f
+            setTextColor(0xFF0B132B.toInt())
+            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF72EFDD.toInt())
+            setOnClickListener { submitUrl(input) }
+        }
+        urlRow.addView(okButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply {
+            marginStart = dp(4)
+        })
+        urlCard.addView(urlRow, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(urlCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val status = text(context, "الصق رابط فيديو لعرض المعاينة والجودات", 12f).apply {
@@ -99,6 +147,14 @@ class MaterialHomeFragment : Fragment() {
         }
         previewImage = thumb
         previewFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+        val shimmer = View(context).apply {
+            background = ContextCompat.getDrawable(context, R.drawable.bg_shimmer_card)
+            visibility = View.GONE
+            isClickable = false
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
+        shimmerOverlay = shimmer
+        previewFrame.addView(shimmer, FrameLayout.LayoutParams(-1, -1))
 
         val title = text(context, "ستظهر صورة وعنوان الفيديو هنا", 14f, true).apply {
             maxLines = 2
@@ -198,9 +254,44 @@ class MaterialHomeFragment : Fragment() {
             }
             override fun afterTextChanged(s: Editable?) = Unit
         }
+        input.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_DONE || actionId == EditorInfo.IME_ACTION_GO) {
+                submitUrl(input)
+                true
+            } else false
+        }
         input.addTextChangedListener(watcher)
         if (input.text.isNotBlank()) input.post { requestPreview(false) }
         return root
+    }
+
+    private fun submitUrl(input: EditText) {
+        val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
+        imm.hideSoftInputFromWindow(input.windowToken, 0)
+        input.clearFocus()
+        requestPreview(false)
+    }
+
+    private fun startShimmer() {
+        val overlay = shimmerOverlay ?: return
+        overlay.alpha = 0.25f
+        overlay.visibility = View.VISIBLE
+        shimmerAnimator?.cancel()
+        shimmerAnimator = ObjectAnimator.ofFloat(overlay, View.ALPHA, 0.25f, 0.85f).apply {
+            duration = 650
+            repeatMode = ValueAnimator.REVERSE
+            repeatCount = ValueAnimator.INFINITE
+            start()
+        }
+    }
+
+    private fun stopShimmer() {
+        shimmerAnimator?.cancel()
+        shimmerAnimator = null
+        shimmerOverlay?.apply {
+            alpha = 0f
+            visibility = View.GONE
+        }
     }
 
     private fun showDownloadOptions(info: VideoInfo, initialTab: Int, url: String) {
@@ -241,10 +332,12 @@ class MaterialHomeFragment : Fragment() {
         previewStreamUrl = null
         titleView?.text = "جاري استخراج عنوان وصورة الفيديو..."
         statusView?.text = "جاري جلب بيانات الفيديو والصيغ"
+        startShimmer()
         previewCardView?.visibility = View.VISIBLE
         playerView?.visibility = View.GONE
         val host = activity as? MainActivity ?: return
         host.previewFormats(url, showSheet = false, onInfo = { info ->
+            stopShimmer()
             if (!isAdded) return@previewFormats
             latestInfo = info
             previewStreamUrl = info.url?.takeIf { it.isNotBlank() }
@@ -261,6 +354,11 @@ class MaterialHomeFragment : Fragment() {
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
             if (showSheet) showDownloadOptions(info, 1, url)
+        }, onError = { message ->
+            stopShimmer()
+            statusView?.text = "تعذر جلب المعاينة"
+            titleView?.text = "فشل استخراج بيانات الرابط"
+            if (isAdded) Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
         })
     }
 
@@ -271,6 +369,8 @@ class MaterialHomeFragment : Fragment() {
 
     override fun onDestroyView() {
         pendingPreview?.let(handler::removeCallbacks)
+        shimmerAnimator?.cancel()
+        shimmerAnimator = null
         playerController?.release()
         playerController = null
         playerView = null
@@ -280,6 +380,7 @@ class MaterialHomeFragment : Fragment() {
         statusView = null
         urlInput = null
         previewStreamUrl = null
+        shimmerOverlay = null
         super.onDestroyView()
     }
 }
