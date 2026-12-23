@@ -93,6 +93,7 @@ class MainActivity : AppCompatActivity() {
             }
         })
         nav.selectedItemId = TAB_HOME
+        autoUpdateEngineIfDue()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -292,20 +293,27 @@ class MainActivity : AppCompatActivity() {
             }.setNegativeButton("إلغاء", null).show()
     }
 
-    fun updateEngine() {
+    private fun autoUpdateEngineIfDue() {
+        val prefs = getSharedPreferences("engine_auto_update", Context.MODE_PRIVATE)
+        val now = System.currentTimeMillis()
+        val lastCheck = prefs.getLong("last_check_ms", 0L)
+        // Check automatically on app launch, at most once every 12 hours to avoid
+        // repeated downloads/network traffic when the user opens the app many times.
+        if (now - lastCheck < 12L * 60L * 60L * 1000L) return
+        prefs.edit().putLong("last_check_ms", now).apply()
         executor.execute {
             try {
                 YoutubeDL.getInstance().init(applicationContext)
                 com.yausername.ffmpeg.FFmpeg.getInstance().init(applicationContext)
                 val before = EngineVersionHelper.get(applicationContext)
-                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE begin version=$before")
+                DownloadDiagnostics.write(applicationContext, "ENGINE_AUTO_UPDATE begin version=$before")
                 val status = YoutubeDL.getInstance().updateYoutubeDL(applicationContext)
                 val after = EngineVersionHelper.get(applicationContext)
-                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE result=$status before=$before after=$after")
-                runOnUiThread { Toast.makeText(this, "المحرك: $status\nالإصدار: $after", Toast.LENGTH_LONG).show() }
+                DownloadDiagnostics.write(applicationContext, "ENGINE_AUTO_UPDATE result=$status before=$before after=$after")
             } catch (e: Exception) {
-                DownloadDiagnostics.write(applicationContext, "ENGINE_UPDATE FAILED ${e.stackTraceToString()}")
-                runOnUiThread { Toast.makeText(this, "فشل تحديث المحرك: ${e.message}", Toast.LENGTH_LONG).show() }
+                // Allow the next app launch to retry after a transient network failure.
+                prefs.edit().remove("last_check_ms").apply()
+                DownloadDiagnostics.write(applicationContext, "ENGINE_AUTO_UPDATE FAILED ${e.stackTraceToString()}")
             }
         }
     }
@@ -356,7 +364,7 @@ fun formatBrandTitle(context: Context): SpannableString {
 private fun page(context: Context, title: String): LinearLayout = LinearLayout(context).apply {
     orientation = LinearLayout.VERTICAL
     setPadding(20, 20, 20, 16)
-    setBackgroundColor(ContextCompat.getColor(context, R.color.bg_dark))
+    setBackgroundColor(android.graphics.Color.TRANSPARENT)
     if (title.isNotBlank()) addView(TextView(context).apply {
         text = title
         textSize = 22f
@@ -546,9 +554,13 @@ class SettingsFragment : Fragment() {
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
         val root = page(requireContext(), "الإعدادات")
-        root.addView(TextView(requireContext()).apply { text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}" })
+        root.addView(TextView(requireContext()).apply {
+            text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}\\nالتحديث تلقائي عند فتح التطبيق (كل 12 ساعة عند توفر اتصال)."
+            textSize = 13f
+            setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
+            setPadding(4, 8, 4, 16)
+        })
         root.addView(MaterialButton(requireContext()).apply { text = "Cookies / Headers"; setOnClickListener { activity.showAccessSettings() } })
-        root.addView(MaterialButton(requireContext()).apply { text = "تحديث محرك yt-dlp"; setOnClickListener { activity.updateEngine() } })
         root.addView(MaterialButton(requireContext()).apply { text = "سجل التشخيص"; setOnClickListener { activity.showDiagnostics() } })
         root.addView(MaterialButton(requireContext()).apply {
             text = "التحقق من تحديث التطبيق"
