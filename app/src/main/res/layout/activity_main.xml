@@ -4,32 +4,33 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:orientation="vertical"
-    android:background="@color/bg_dark">
+    android:background="?attr/colorSurface">
 
     <TextView
         android:id="@+id/tvBrandTitle"
         android:layout_width="match_parent"
-        android:layout_height="64dp"
-        android:gravity="end|center_vertical"
-        android:paddingStart="20dp"
-        android:paddingEnd="20dp"
-        android:textSize="26sp"
+        android:layout_height="58dp"
+        android:gravity="start|center_vertical"
+        android:paddingStart="22dp"
+        android:paddingEnd="22dp"
+        android:textSize="23sp"
         android:textStyle="bold"
         android:fontFamily="sans"
-        android:includeFontPadding="false" />
+        android:includeFontPadding="false"
+        android:textColor="?attr/colorOnSurface" />
 
     <androidx.viewpager2.widget.ViewPager2
         android:id="@+id/viewPager"
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/bg_dark" />
+        android:background="?attr/colorSurface" />
 
     <com.google.android.material.bottomnavigation.BottomNavigationView
         android:id="@+id/bottomNavigation"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/surface_dark"
+        android:background="?attr/colorSurfaceContainer"
         app:itemIconTint="@color/nav_item_tint"
         app:itemTextColor="@color/nav_item_tint"
         app:labelVisibilityMode="labeled" />
