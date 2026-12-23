@@ -50,6 +50,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingUrl: String? = null
     private var pendingMode = MODE_VIDEO
     private var pendingFormat: String? = null
+    private var pendingExtraOptions: Array<String> = emptyArray()
     private var pendingUpdateInfo: UpdateInfo? = null
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -61,8 +62,9 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(this, "قد لا يظهر إشعار تقدم التحميل.", Toast.LENGTH_LONG).show()
-        pendingUrl?.let { enqueueDownload(it, pendingMode, pendingFormat) }
+        pendingUrl?.let { enqueueDownload(it, pendingMode, pendingFormat, pendingExtraOptions) }
         pendingUrl = null
+        pendingExtraOptions = emptyArray()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -214,20 +216,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun startDownload(url: String, mode: String, format: String? = null) {
+    fun startDownload(url: String, mode: String, format: String? = null, extraOptions: Array<String> = emptyArray()) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingUrl = url
             pendingMode = mode
             pendingFormat = format
+            pendingExtraOptions = extraOptions
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else enqueueDownload(url, mode, format)
+        } else enqueueDownload(url, mode, format, extraOptions)
     }
 
-    private fun enqueueDownload(url: String, mode: String, format: String?) {
+    private fun enqueueDownload(url: String, mode: String, format: String?, extraOptions: Array<String> = emptyArray()) {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(Data.Builder().putString(DownloadWorker.KEY_URL, url)
-                .putString(DownloadWorker.KEY_MODE, mode).putString(DownloadWorker.KEY_FORMAT, format).build())
+                                .putString(DownloadWorker.KEY_MODE, mode).putString(DownloadWorker.KEY_FORMAT, format)
+                .putStringArray(DownloadWorker.KEY_EXTRA_OPTIONS, extraOptions).build())
             .addTag(DownloadWorker.TAG_DOWNLOAD)
             .build()
         WorkManager.getInstance(this).enqueue(request)
