@@ -47,7 +47,7 @@ class BrowserExtractorActivity : Activity() {
         root.addView(TextView(this).apply{text="AboAdam • متصفح استخراج الفيديو";textSize=17f;setTextColor(Color.WHITE);setPadding(dp(6),dp(4),dp(6),dp(8))})
         val row=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         address=EditText(this).apply{
-            singleLine=true;hint="أدخل رابط الصفحة";textSize=13f;setTextColor(Color.WHITE);setHintTextColor(0xFF9EACC4.toInt())
+            setSingleLine(true);hint="أدخل رابط الصفحة";textSize=13f;setTextColor(Color.WHITE);setHintTextColor(0xFF9EACC4.toInt())
             setPadding(dp(10),0,dp(10),0);setBackgroundColor(0xFF1B2942.toInt())
             setText(intent.getStringExtra(EXTRA_START_URL).orEmpty())
         }
