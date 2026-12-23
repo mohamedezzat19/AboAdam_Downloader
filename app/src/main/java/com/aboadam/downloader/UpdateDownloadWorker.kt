@@ -156,7 +156,7 @@ class UpdateDownloadWorker(
             .setAutoCancel(false)
             .setOnlyAlertOnce(true)
             .setCategory(NotificationCompat.CATEGORY_STATUS)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .build()
     }
 
@@ -164,7 +164,7 @@ class UpdateDownloadWorker(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val manager = applicationContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(NotificationChannel(
-                CHANNEL_ID, "تحديث التطبيق", NotificationManager.IMPORTANCE_DEFAULT
+                CHANNEL_ID, "تحديث التطبيق", NotificationManager.IMPORTANCE_LOW
             ).apply { description = "تقدم تنزيل تحديث AboAdam Downloader وإشعار التثبيت" })
         }
     }
