@@ -69,7 +69,8 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         handleUpdateInstallIntent(intent)
-        findViewById<TextView>(R.id.tvBrandTitle).text = formatBrandTitle(this)
+        findViewById<TextView>(R.id.tvBrandTitle).text = "Downloader"
+        findViewById<TextView>(R.id.tvAboAdam).text = "أبو آدم"
         pager = findViewById(R.id.viewPager)
         pager.adapter = TabsAdapter(this)
         val nav = findViewById<BottomNavigationView>(R.id.bottomNavigation)
