@@ -6,8 +6,10 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.text.InputType
 import android.text.Spannable
 import android.text.SpannableString
@@ -25,11 +27,14 @@ import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import androidx.fragment.app.Fragment
 import androidx.viewpager2.adapter.FragmentStateAdapter
 import androidx.viewpager2.widget.ViewPager2
 import androidx.work.Data
+import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
@@ -45,7 +50,14 @@ class MainActivity : AppCompatActivity() {
     private var pendingUrl: String? = null
     private var pendingMode = MODE_VIDEO
     private var pendingFormat: String? = null
+    private var pendingUpdateInfo: UpdateInfo? = null
     private val executor = Executors.newSingleThreadExecutor()
+
+    private val updateNotificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val update = pendingUpdateInfo
+        pendingUpdateInfo = null
+        if (granted && update != null) enqueueAppUpdate(update)
+    }
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(this, "قد لا يظهر إشعار تقدم التحميل.", Toast.LENGTH_LONG).show()
@@ -56,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        handleUpdateInstallIntent(intent)
         findViewById<TextView>(R.id.tvBrandTitle).text = formatBrandTitle(this)
         pager = findViewById(R.id.viewPager)
         pager.adapter = TabsAdapter(this)
@@ -77,6 +90,66 @@ class MainActivity : AppCompatActivity() {
             }
         })
         nav.selectedItemId = TAB_HOME
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleUpdateInstallIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        val prefs = getSharedPreferences(UpdateDownloadWorker.PREFS, Context.MODE_PRIVATE)
+        val targetCode = prefs.getLong(UpdateDownloadWorker.KEY_PENDING_VERSION_CODE, 0L)
+        if (targetCode > 0L) {
+            val installed = packageManager.getPackageInfo(packageName, 0)
+            val installedCode = if (Build.VERSION.SDK_INT >= 28) installed.longVersionCode else installed.versionCode.toLong()
+            if (installedCode >= targetCode) {
+                NotificationManagerCompat.from(this).cancel(UpdateDownloadWorker.NOTIFICATION_READY)
+                prefs.edit().remove(UpdateDownloadWorker.KEY_PENDING_VERSION_CODE)
+                    .remove(UpdateDownloadWorker.KEY_PENDING_VERSION_NAME).apply()
+                File(cacheDir, "updates/aboadam-update.apk").delete()
+            }
+        }
+    }
+
+    private fun handleUpdateInstallIntent(source: Intent?) {
+        val path = source?.getStringExtra(UpdateDownloadWorker.EXTRA_INSTALL_PATH) ?: return
+        val apk = File(path)
+        if (!apk.isFile || apk.length() == 0L) {
+            DownloadDiagnostics.write(applicationContext, "APP_UPDATE_INSTALL missing APK path=$path")
+            return
+        }
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !packageManager.canRequestPackageInstalls()) {
+                startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName")))
+                return
+            }
+            val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", apk)
+            val install = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                clipData = android.content.ClipData.newUri(contentResolver, apk.name, uri)
+            }
+            startActivity(install)
+        } catch (e: Exception) {
+            DownloadDiagnostics.write(applicationContext, "APP_UPDATE_INSTALL_FAILED ${e.stackTraceToString()}")
+        }
+    }
+
+    private fun enqueueAppUpdate(update: UpdateInfo) {
+        val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
+            .setInputData(Data.Builder()
+                .putString(UpdateDownloadWorker.KEY_URL, update.apkDownloadUrl)
+                .putString(UpdateDownloadWorker.KEY_VERSION, update.latestVersion)
+                .build())
+            .addTag(UpdateDownloadWorker.TAG_UPDATE)
+            .build()
+        WorkManager.getInstance(this).enqueueUniqueWork(
+            "aboadam_app_update", ExistingWorkPolicy.KEEP, request
+        )
     }
 
     fun previewFormats(url: String, showSheet: Boolean = true, onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null) {
@@ -500,22 +573,14 @@ class SettingsFragment : Fragment() {
                     val current = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0"
                     val update = AutoUpdater(activity).checkForUpdates(current)
                     button.isEnabled = true
-                    if (update == null) {
-                        Toast.makeText(activity, "لا يوجد إصدار أحدث منشور على GitHub Releases", Toast.LENGTH_LONG).show()
-                    } else {
-                        AlertDialog.Builder(activity)
-                            .setTitle("تحديث AboAdam Downloader ${update.latestVersion}")
-                            .setMessage(update.changelog.ifBlank { "تحسينات وإصلاحات" })
-                            .setPositiveButton("تنزيل وتثبيت") { _, _ ->
-                                activity.lifecycleScope.launch {
-                                    val ok = AutoUpdater(activity).downloadAndInstallApk(update.apkDownloadUrl) { progress ->
-                                        Toast.makeText(activity, "تنزيل التحديث: $progress%", Toast.LENGTH_SHORT).show()
-                                    }
-                                    if (!ok) Toast.makeText(activity, "تعذر تنزيل ملف التحديث", Toast.LENGTH_LONG).show()
-                                }
-                            }
-                            .setNegativeButton("لاحقًا", null)
-                            .show()
+                    if (update != null) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                            activity.pendingUpdateInfo = update
+                            activity.updateNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            activity.enqueueAppUpdate(update)
+                        }
                     }
                 }
             }
