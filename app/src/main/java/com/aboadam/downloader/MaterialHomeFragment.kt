@@ -34,6 +34,7 @@ class MaterialHomeFragment : Fragment() {
     private var playerController: PreviewPlayerController? = null
     private var playerView: PlayerView? = null
     private var previewImage: ImageView? = null
+    private var previewCardView: MaterialCardView? = null
     private var titleView: TextView? = null
     private var statusView: TextView? = null
     private var urlInput: EditText? = null
@@ -88,6 +89,7 @@ class MaterialHomeFragment : Fragment() {
         root.addView(urlCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         val previewCard = card(context).apply { visibility = View.GONE }
+        previewCardView = previewCard
         val previewColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(12), dp(12), dp(12), dp(12))
@@ -134,7 +136,6 @@ class MaterialHomeFragment : Fragment() {
             layoutParams = LinearLayout.LayoutParams(0, dp(50), 1f).apply { marginStart = dp(6) }
             setOnClickListener { selectedMode = MainActivity.MODE_MP3; updateModeButtons(videoButton, audioButton) }
         }
-        var ignored = 0
         modeRow.addView(videoButton)
         modeRow.addView(audioButton)
         root.addView(modeRow, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(14) })
@@ -223,7 +224,7 @@ class MaterialHomeFragment : Fragment() {
         latestInfo = null
         titleView?.text = "جاري استخراج العنوان والصورة..."
         statusView?.text = "استخراج سريع للصيغ المتاحة"
-        view?.findViewById<MaterialCardView>(android.R.id.content)?.visibility = View.VISIBLE
+        previewCardView?.visibility = View.VISIBLE
         val host = activity as? MainActivity ?: return
         host.previewFormats(url, onInfo = { info ->
             if (!isAdded) return@previewFormats
@@ -258,6 +259,7 @@ class MaterialHomeFragment : Fragment() {
         playerController = null
         playerView = null
         previewImage = null
+        previewCardView = null
         titleView = null
         statusView = null
         urlInput = null
