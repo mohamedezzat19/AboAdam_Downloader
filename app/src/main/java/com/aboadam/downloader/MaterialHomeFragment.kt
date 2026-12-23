@@ -44,6 +44,9 @@ class MaterialHomeFragment : Fragment() {
     private var statusView: TextView? = null
     private var urlInput: EditText? = null
     private var previewStreamUrl: String? = null
+    private var previewAudioUrl: String? = null
+    private var previewExtractionInProgress = false
+    private var pendingPlayback = false
     private var shimmerOverlay: View? = null
     private var shimmerAnimator: ObjectAnimator? = null
 
@@ -118,6 +121,8 @@ class MaterialHomeFragment : Fragment() {
                 latestInfo = null
                 lastRequestedUrl = ""
                 previewStreamUrl = null
+                previewAudioUrl = null
+                pendingPlayback = false
                 titleView?.text = "ستظهر صورة وعنوان الفيديو هنا"
                 statusView?.text = "الصق رابط فيديو لعرض المعاينة والجودات"
                 previewImage?.setImageDrawable(null)
@@ -140,27 +145,6 @@ class MaterialHomeFragment : Fragment() {
             setOnClickListener { submitUrl(input) }
         }
         urlRow.addView(okButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)).apply {
-            marginStart = dp(4)
-        })
-        val browserButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = "🌐"
-            minWidth = dp(42)
-            minimumWidth = dp(42)
-            setPadding(dp(4), 0, dp(4), 0)
-            insetTop = 0
-            insetBottom = 0
-            cornerRadius = dp(10)
-            textSize = 16f
-            contentDescription = "فتح متصفح استخراج الفيديو"
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xFF31496C.toInt())
-            setOnClickListener {
-                browserResultLauncher.launch(
-                    Intent(requireContext(), BrowserExtractorActivity::class.java)
-                        .putExtra(BrowserExtractorActivity.EXTRA_START_URL, currentUrl())
-                )
-            }
-        }
-        urlRow.addView(browserButton, LinearLayout.LayoutParams(dp(42), dp(38)).apply {
             marginStart = dp(4)
         })
         urlCard.addView(urlRow, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -210,9 +194,12 @@ class MaterialHomeFragment : Fragment() {
             textSize = 12f
             minWidth = dp(0)
             minimumWidth = dp(0)
-            icon = ContextCompat.getDrawable(context, android.R.drawable.presence_video_online)
+            icon = ContextCompat.getDrawable(context, R.drawable.ic_video_camera)
             iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            iconPadding = dp(5)
+            iconPadding = dp(0)
+            iconSize = dp(30)
+            insetTop = 0
+            insetBottom = 0
             setTextColor(android.graphics.Color.WHITE)
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
             cornerRadius = dp(12)
@@ -231,14 +218,14 @@ class MaterialHomeFragment : Fragment() {
             cornerRadius = dp(12)
             contentDescription = "جودات الصوت والموسيقى"
         }
-        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(48), dp(48)))
-        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(48), dp(48)).apply {
+        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(56), dp(56)))
+        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(56), dp(56)).apply {
             marginStart = dp(8)
         })
         previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.END
-        ).apply { setMargins(dp(12), dp(12), dp(12), dp(52)) })
+        ).apply { setMargins(dp(12), dp(12), dp(12), dp(58)) })
         previewCard.addView(previewFrame)
         root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
             topMargin = dp(4)
@@ -257,13 +244,16 @@ class MaterialHomeFragment : Fragment() {
 
         previewCard.setOnClickListener {
             val stream = previewStreamUrl
-            if (stream.isNullOrBlank()) {
-                Toast.makeText(context, "انتظر حتى تنتهي معاينة الرابط", Toast.LENGTH_SHORT).show()
+            if (!stream.isNullOrBlank()) {
+                openPreviewPlayer(stream, previewAudioUrl)
             } else {
-                player.visibility = View.VISIBLE
-                if (playerController == null) playerController = PreviewPlayerController(context)
-                playerController?.attach(player)
-                playerController?.loadStream(stream)
+                pendingPlayback = true
+                statusView?.text = if (previewExtractionInProgress) {
+                    "جاري تجهيز رابط التشغيل..."
+                } else {
+                    "بنجهز رابط التشغيل دلوقتي..."
+                }
+                if (!previewExtractionInProgress) requestPreview(false)
             }
         }
 
@@ -349,6 +339,35 @@ class MaterialHomeFragment : Fragment() {
         }
     }
 
+    private fun openPreviewPlayer(videoUrl: String, audioUrl: String?) {
+        val player = playerView ?: return
+        player.visibility = View.VISIBLE
+        if (playerController == null) playerController = PreviewPlayerController(requireContext())
+        playerController?.attach(player)
+        playerController?.loadStream(videoUrl, audioUrl)
+        pendingPlayback = false
+    }
+
+    private fun resolvePreviewStreams(info: VideoInfo): Pair<String?, String?> {
+        val formats = info.formats.orEmpty()
+        val video = formats.asSequence()
+            .filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true }
+            .sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
+                .thenByDescending { it.tbr })
+            .firstOrNull()
+        if (video != null) {
+            val hasAudio = !video.acodec.isNullOrBlank() && video.acodec?.contains("none", true) != true
+            if (hasAudio) return video.url to null
+            val audio = formats.asSequence()
+                .filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) == true && !it.acodec.isNullOrBlank() }
+                .sortedByDescending { it.abr }
+                .firstOrNull()
+            return video.url to audio?.url
+        }
+        val fallback = info.url?.takeIf { it.startsWith("http", true) }
+        return fallback to null
+    }
+
     private fun showDownloadOptions(info: VideoInfo, initialTab: Int, url: String) {
         val formats = info.formats.orEmpty()
         val videos = formats.filter {
@@ -385,6 +404,8 @@ class MaterialHomeFragment : Fragment() {
         lastRequestedUrl = url
         latestInfo = null
         previewStreamUrl = null
+        previewAudioUrl = null
+        previewExtractionInProgress = true
         titleView?.text = "جاري استخراج عنوان وصورة الفيديو..."
         statusView?.text = "جاري جلب بيانات الفيديو والصيغ"
         startShimmer()
@@ -397,9 +418,12 @@ class MaterialHomeFragment : Fragment() {
             stopShimmer()
             if (!isAdded) return@previewFormats
             latestInfo = info
-            previewStreamUrl = info.url?.takeIf { it.isNotBlank() }
+            previewExtractionInProgress = false
+            val streams = resolvePreviewStreams(info)
+            previewStreamUrl = streams.first
+            previewAudioUrl = streams.second
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
-            statusView?.text = "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل"
+            statusView?.text = if (previewStreamUrl != null) "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل" else "تم استخراج البيانات، لكن المصدر لم يوفر رابط معاينة مباشر."
             val imageUrl = info.thumbnail
             if (!imageUrl.isNullOrBlank()) {
                 previewImage?.load(imageUrl) {
@@ -410,8 +434,11 @@ class MaterialHomeFragment : Fragment() {
             }
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
+            if (pendingPlayback && previewStreamUrl != null) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
             if (showSheet) showDownloadOptions(info, 1, url)
         }, onError = { message ->
+            previewExtractionInProgress = false
+            pendingPlayback = false
             stopShimmer()
             statusView?.text = "تعذر جلب المعاينة"
             titleView?.text = "فشل استخراج بيانات الرابط"
