@@ -4,6 +4,11 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Intent
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import android.view.View
+import android.view.WindowManager
+import android.os.Handler
+import android.os.Looper
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -37,6 +42,9 @@ class BrowserExtractorActivity : Activity() {
     private val quickFallbackPages=HashSet<String>()
     @Volatile private var pageTitle="فيديو من المتصفح"
     private var selected:MediaItem?=null
+    private val hiddenCapture get() = intent.getBooleanExtra(EXTRA_HIDDEN_CAPTURE, false)
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var hiddenFinishRunnable: Runnable? = null
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -55,12 +63,13 @@ class BrowserExtractorActivity : Activity() {
         row.addView(Button(this).apply{text="فتح";setOnClickListener{loadAddress()}},LinearLayout.LayoutParams(dp(68),dp(46)))
         root.addView(row)
         web=WebView(this).apply{
-            settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.mediaPlaybackRequiresUserGesture=true
+            settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.mediaPlaybackRequiresUserGesture=!hiddenCapture
+            settings.userAgentString=castCompatibleUserAgent(intent.getStringExtra(EXTRA_START_URL).orEmpty())
             webUserAgent=settings.userAgentString
             addJavascriptInterface(Bridge(),"AboAdamBridge");webChromeClient=WebChromeClient()
             webViewClient=object:WebViewClient(){
                 override fun onPageStarted(view:WebView?,url:String?,favicon:android.graphics.Bitmap?){super.onPageStarted(view,url,favicon);if(!url.isNullOrBlank()){pageUrl=url;address.setText(url);status.text="جاري فحص مشغل الصفحة وطلبات الفيديو..."}}
-                override fun onPageFinished(view:WebView?,url:String?){super.onPageFinished(view,url);if(!url.isNullOrBlank()){pageUrl=url;runQuickFallback(url)};view?.evaluateJavascript(SNIFFER,null);status.text="شغّل الفيديو داخل الصفحة إذا لم تظهر روابط بعد."}
+                override fun onPageFinished(view:WebView?,url:String?){super.onPageFinished(view,url);if(!url.isNullOrBlank()){pageUrl=url;runQuickFallback(url)};view?.evaluateJavascript(SNIFFER,null);if(hiddenCapture)view?.evaluateJavascript(HIDDEN_AUTOPLAY,null);status.text="شغّل الفيديو داخل الصفحة إذا لم تظهر روابط بعد."}
                 override fun shouldInterceptRequest(view:WebView?,request:WebResourceRequest?):android.webkit.WebResourceResponse?{
                     if(request!=null&&request.method.equals("GET",true)){
                         val u=request.url.toString()
@@ -79,8 +88,11 @@ class BrowserExtractorActivity : Activity() {
         val actions=LinearLayout(this).apply{orientation=LinearLayout.HORIZONTAL}
         actions.addView(Button(this).apply{text="استخدام الفيديو";setOnClickListener{choose(1)}},LinearLayout.LayoutParams(0,dp(48),1f))
         actions.addView(Button(this).apply{text="استخدام الصوت";setOnClickListener{choose(2)}},LinearLayout.LayoutParams(0,dp(48),1f))
-        root.addView(actions);setContentView(root)
+        root.addView(actions)
+        if(hiddenCapture){root.removeAllViews();root.setPadding(0,0,0,0);root.setBackgroundColor(Color.TRANSPARENT);web.alpha=0.01f;web.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;root.addView(web,LinearLayout.LayoutParams(1,1));window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);window.setWindowAnimations(0)}
+        setContentView(root)
         if(address.text.isNotBlank())loadAddress()
+        if(hiddenCapture)mainHandler.postDelayed({finishHiddenCapture()},30000L)
     }
 
     private fun loadAddress(){
@@ -88,7 +100,7 @@ class BrowserExtractorActivity : Activity() {
         if(!u.startsWith("http://",true)&&!u.startsWith("https://",true))u="https://"+u
         val uri=runCatching{Uri.parse(u)}.getOrNull()
         if(uri?.host.isNullOrBlank()||(uri?.scheme!="http"&&uri?.scheme!="https")){status.text="الرابط غير صالح.";return}
-        address.setText(u);pageUrl=u;web.loadUrl(u)
+        address.setText(u);pageUrl=u;val ua=castCompatibleUserAgent(u);if(web.settings.userAgentString!=ua){web.settings.userAgentString=ua;webUserAgent=ua};web.loadUrl(u)
     }
     private inner class Bridge{
         @JavascriptInterface fun report(raw:String){
@@ -163,6 +175,7 @@ class BrowserExtractorActivity : Activity() {
             synchronized(lock){
                 if(items.any{it.url==item.url&&it.type==item.type&&it.format==item.format}||items.size>=40)return@synchronized
                 items.add(item);if(selected==null&&type==1)selected=item
+                if(hiddenCapture){hiddenFinishRunnable?.let(mainHandler::removeCallbacks);hiddenFinishRunnable=Runnable{finishHiddenCapture()};mainHandler.postDelayed(hiddenFinishRunnable!!,4000L);status.text="تم التقاط مسار وسائط";return@synchronized}
                 results.addView(Button(this).apply{
                     text=(if(type==1)"🎬 " else "🎵 ")+label+" • "+item.title.take(42);isAllCaps=false
                     setOnClickListener{selected=item;status.text="تم تحديد: "+item.label}
@@ -171,6 +184,8 @@ class BrowserExtractorActivity : Activity() {
             }
         }
     }
+    private fun finishHiddenCapture(){if(!hiddenCapture||isFinishing)return;val payload=ArrayList<String>();synchronized(lock){items.forEach{item->val h=JSONObject();item.headers.forEach{(k,v)->h.put(k,v)};payload.add(JSONObject().put("url",item.url).put("title",item.title).put("label",item.label).put("type",item.type).put("format",item.format).put("headers",h).toString())}};setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload));finish()}
+    private fun castCompatibleUserAgent(url:String):String{val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("");val desktop=host=="instagram.com"||host.endsWith(".instagram.com")||host=="threads.net"||host.endsWith(".threads.net")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com");val mobile="Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";return if(desktop)mobile.replace(Regex("\\(Linux; Android [^)]+\\)"),"(Windows NT 10.0; Win64; x64)").replace(" Mobile","") else mobile}
     private fun choose(type:Int){
         val item=synchronized(lock){selected?.takeIf{it.type==type}?:items.firstOrNull{it.type==type}}
         if(item==null){status.text=if(type==1)"لم يتم التقاط فيديو بعد." else "لم يتم التقاط صوت بعد.";return}
@@ -181,10 +196,12 @@ class BrowserExtractorActivity : Activity() {
             putStringArrayListExtra(EXTRA_OPTIONS,opts);putExtra(EXTRA_TITLE,item.title)
         });finish()
     }
-    override fun onDestroy(){runCatching{web.stopLoading();web.loadUrl("about:blank");web.removeJavascriptInterface("AboAdamBridge");web.destroy()};executor.shutdownNow();super.onDestroy()}
+    override fun onDestroy(){hiddenFinishRunnable?.let(mainHandler::removeCallbacks);mainHandler.removeCallbacksAndMessages(null);runCatching{web.stopLoading();web.loadUrl("about:blank");web.removeJavascriptInterface("AboAdamBridge");web.destroy()};executor.shutdownNow();super.onDestroy()}
 
     companion object{
         const val EXTRA_START_URL="browser_start_url"
+        const val EXTRA_HIDDEN_CAPTURE="browser_hidden_capture"
+        const val EXTRA_CAPTURED_ITEMS="browser_captured_items"
         const val EXTRA_URL="browser_selected_url"
         const val EXTRA_MODE="browser_selected_type"
         const val EXTRA_FORMAT="browser_selected_format"
@@ -203,5 +220,6 @@ class BrowserExtractorActivity : Activity() {
               scan();setInterval(scan,1400);
             })();
         """.trimIndent()
+        private const val HIDDEN_AUTOPLAY="(function(){var v=document.querySelector('video');if(v&&v.paused){try{v.muted=true;v.defaultMuted=true;v.playsInline=true;var p=v.play();if(p&&p.catch)p.catch(function(){});}catch(e){}}})();"
     }
 }

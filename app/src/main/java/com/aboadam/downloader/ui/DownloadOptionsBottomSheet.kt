@@ -16,10 +16,13 @@ import com.google.android.material.chip.Chip
 import com.google.android.material.tabs.TabLayout
 import com.yausername.youtubedl_android.mapper.VideoFormat
 
+data class CapturedStreamOption(val url:String,val label:String,val type:Int,val format:String,val headers:Map<String,String>)
+
 object DownloadOptionsBottomSheet {
     private data class FormatChoice(
         val label: String, val expression: String, val mode: String,
-        val size: String, val codec: String, val ext: String
+        val size: String, val codec: String, val ext: String,
+        val sourceUrl:String?=null, val extraOptions:List<String> = emptyList()
     )
 
     fun show(
@@ -30,7 +33,9 @@ object DownloadOptionsBottomSheet {
         videoFormats: List<VideoFormat>,
         audioFormats: List<VideoFormat>,
         initialTabIndex: Int = 1,
-        onDownloadSelected: (format: String, mode: String, options: Array<String>) -> Unit
+        sourcePageUrl:String,
+        capturedFormats:List<CapturedStreamOption> = emptyList(),
+        onDownloadSelected: (url:String,format: String, mode: String, options: Array<String>) -> Unit
     ) {
         val dialog = BottomSheetDialog(context)
         val content = LayoutInflater.from(context).inflate(R.layout.bottom_sheet_download, null, false)
@@ -64,7 +69,7 @@ object DownloadOptionsBottomSheet {
                     listOfNotNull(f.vcodec?.takeIf { it.isNotBlank() }, f.acodec?.takeIf { it.isNotBlank() }).joinToString(" + ").ifBlank { "Codec غير محدد" },
                     f.ext.orEmpty().uppercase().ifBlank { "AUTO" })
             }
-        }.sortedByDescending { it.label.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        }.toMutableList().apply{capturedFormats.filter{it.type==1}.forEach{c->val h=c.headers.flatMap{(k,v)->listOf("--add-headers","$k: $v")};add(FormatChoice(c.label,c.format.ifBlank{"best"},"video","من الشبكة","Captured stream","STREAM",c.url,h))}}.sortedByDescending { it.label.filter(Char::isDigit).toIntOrNull() ?: 0 }
         val audios = audioFormats.mapNotNull { f ->
             val id = f.formatId.orEmpty()
             if (id.isBlank()) null else {
@@ -72,7 +77,7 @@ object DownloadOptionsBottomSheet {
                 FormatChoice(quality, id, "mp3", sizeText(f), f.acodec ?: "Codec غير محدد",
                     f.ext.orEmpty().uppercase().ifBlank { "AUDIO" })
             }
-        }.sortedByDescending { it.label.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        }.toMutableList().apply{capturedFormats.filter{it.type==2}.forEach{c->val h=c.headers.flatMap{(k,v)->listOf("--add-headers","$k: $v")};add(FormatChoice(c.label,c.format.ifBlank{"bestaudio/best"},"mp3","من الشبكة","Captured audio","STREAM",c.url,h))}}.sortedByDescending { it.label.filter(Char::isDigit).toIntOrNull() ?: 0 }
         val commands = listOf(
             FormatChoice("أفضل جودة متاحة", "bv*+ba/b", "video", "تلقائي", "AUTO", "AUTO"),
             FormatChoice("أفضل فيديو مع الصوت", "bestvideo+bestaudio/best", "video", "تلقائي", "AUTO", "AUTO"),
@@ -125,7 +130,7 @@ object DownloadOptionsBottomSheet {
         }
         start.setOnClickListener {
             val choice = selected ?: return@setOnClickListener
-            val args = mutableListOf<String>()
+            val args = mutableListOf<String>().apply{addAll(choice.extraOptions)}
             if (thumb.isChecked) args += "--embed-thumbnail"
             if (chapters.isChecked) args += "--embed-chapters"
             if (subtitles.isChecked) { args += "--write-subs"; args += "--embed-subs" }
@@ -136,7 +141,7 @@ object DownloadOptionsBottomSheet {
                 args += "*${trimRange.substringBefore('-')}-${trimRange.substringAfter('-')}"
                 args += "--force-keyframes-at-cuts"
             }
-            onDownloadSelected(choice.expression, choice.mode, args.toTypedArray())
+            onDownloadSelected(choice.sourceUrl ?: sourcePageUrl, choice.expression, choice.mode, args.toTypedArray())
             dialog.dismiss()
         }
         dialog.show()

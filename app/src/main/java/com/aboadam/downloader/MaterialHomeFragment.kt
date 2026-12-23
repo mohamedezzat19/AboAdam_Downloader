@@ -29,6 +29,8 @@ import androidx.media3.ui.PlayerView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.yausername.youtubedl_android.mapper.VideoInfo
+import com.aboadam.downloader.ui.CapturedStreamOption
+import org.json.JSONObject
 import coil.load
 
 class MaterialHomeFragment : Fragment() {
@@ -49,6 +51,8 @@ class MaterialHomeFragment : Fragment() {
     private var pendingPlayback = false
     private var shimmerOverlay: View? = null
     private var shimmerAnimator: ObjectAnimator? = null
+    private var hiddenCaptureRequestedFor=""
+    private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
 
     private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
@@ -62,6 +66,8 @@ class MaterialHomeFragment : Fragment() {
             }
         }
     }
+
+    private val hiddenBrowserResultLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->if(!isAdded||result.resultCode!=android.app.Activity.RESULT_OK)return@registerForActivityResult;val raw=result.data?.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_CAPTURED_ITEMS).orEmpty();val parsed=raw.mapNotNull{value->runCatching{val j=JSONObject(value);val hj=j.optJSONObject("headers")?:JSONObject();val hs=hj.keys().asSequence().associateWith{hj.optString(it)};CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)}.getOrNull()};if(parsed.isNotEmpty()){capturedStreamOptions.clear();capturedStreamOptions.addAll(parsed);statusView?.text="تم التقاط ${parsed.size} مسار إضافي من مشغل الصفحة"}}
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -122,6 +128,8 @@ class MaterialHomeFragment : Fragment() {
                 lastRequestedUrl = ""
                 previewStreamUrl = null
                 previewAudioUrl = null
+                capturedStreamOptions.clear()
+                hiddenCaptureRequestedFor=""
                 pendingPlayback = false
                 titleView?.text = "ستظهر صورة وعنوان الفيديو هنا"
                 statusView?.text = "الصق رابط فيديو لعرض المعاينة والجودات"
@@ -388,9 +396,11 @@ class MaterialHomeFragment : Fragment() {
             "/Download/AboAdamDownloader",
             videos,
             audios,
-            initialTab
-        ) { format, mode, options ->
-            (activity as? MainActivity)?.startDownload(url, mode, format, options)
+            initialTab,
+            url,
+            capturedStreamOptions.toList()
+        ) { selectedUrl, format, mode, options ->
+            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
         }
     }
 
@@ -399,6 +409,7 @@ class MaterialHomeFragment : Fragment() {
     private fun requestPreview(showSheet: Boolean) {
         val url = currentUrl()
         if (url.isBlank()) return
+        if(hiddenCaptureRequestedFor!=url){hiddenCaptureRequestedFor=url;capturedStreamOptions.clear();val capture=Intent(requireContext(),BrowserExtractorActivity::class.java).putExtra(BrowserExtractorActivity.EXTRA_START_URL,url).putExtra(BrowserExtractorActivity.EXTRA_HIDDEN_CAPTURE,true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);hiddenBrowserResultLauncher.launch(capture)}
         if (url == lastRequestedUrl && latestInfo != null) {
             if (showSheet) latestInfo?.let { info ->
                 showDownloadOptions(info, 1, url)
