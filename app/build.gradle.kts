@@ -14,8 +14,28 @@ android {
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
+
+    // Release signing is configured only when CI provides a keystore.
+    // Debug builds remain independent from release secrets.
+    val releaseKeystorePath = System.getenv("KEYSTORE_PATH")
+    val releaseKeystorePassword = System.getenv("KEYSTORE_PASSWORD").orEmpty()
+    val releaseKeyAlias = System.getenv("KEY_ALIAS").orEmpty()
+    val releaseKeyPassword = System.getenv("KEY_PASSWORD").orEmpty()
+
+    signingConfigs {
+        create("release") {
+            if (!releaseKeystorePath.isNullOrBlank()) {
+                storeFile = file(releaseKeystorePath)
+            }
+            storePassword = releaseKeystorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+
     buildTypes {
         release {
+            signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
