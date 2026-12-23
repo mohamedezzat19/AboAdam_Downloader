@@ -139,6 +139,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    fun requestAppUpdate(update: UpdateInfo) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            pendingUpdateInfo = update
+            updateNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            enqueueAppUpdate(update)
+        }
+    }
+
     private fun enqueueAppUpdate(update: UpdateInfo) {
         val request = OneTimeWorkRequestBuilder<UpdateDownloadWorker>()
             .setInputData(Data.Builder()
@@ -573,15 +583,7 @@ class SettingsFragment : Fragment() {
                     val current = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0"
                     val update = AutoUpdater(activity).checkForUpdates(current)
                     button.isEnabled = true
-                    if (update != null) {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                            ContextCompat.checkSelfPermission(activity, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-                            activity.pendingUpdateInfo = update
-                            activity.updateNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            activity.enqueueAppUpdate(update)
-                        }
-                    }
+                    if (update != null) activity.requestAppUpdate(update)
                 }
             }
         })
