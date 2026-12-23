@@ -22,14 +22,6 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: |
-            platform-tools
-            platforms;android-35
-            build-tools;35.0.0
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
@@ -62,6 +54,15 @@ jobs:
         run: |
           chmod +x ./gradlew
           ./gradlew :app:assembleRelease --stacktrace
+
+      - name: Verify APK signature and print certificate fingerprint
+        shell: bash
+        run: |
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
 
       - name: Upload signed APK artifact
         uses: actions/upload-artifact@v4
