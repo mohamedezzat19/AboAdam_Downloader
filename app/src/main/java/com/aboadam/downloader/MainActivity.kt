@@ -169,8 +169,8 @@ class MainActivity : AppCompatActivity() {
     fun previewFormats(
         url: String,
         showSheet: Boolean = true,
-        onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null,
-        onError: ((String) -> Unit)? = null
+        onError: ((String) -> Unit)? = null,
+        onInfo: ((com.yausername.youtubedl_android.mapper.VideoInfo) -> Unit)? = null
     ) {
         if (showSheet) Toast.makeText(this, "جاري استخراج بيانات الفيديو والصيغ...", Toast.LENGTH_SHORT).show()
         executor.execute {
