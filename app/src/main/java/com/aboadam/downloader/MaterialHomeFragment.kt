@@ -1,7 +1,6 @@
 package com.aboadam.downloader
 
 import android.content.Context
-import android.graphics.BitmapFactory
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -23,7 +22,7 @@ import androidx.media3.ui.PlayerView
 import com.google.android.material.card.MaterialCardView
 import com.google.android.material.color.MaterialColors
 import com.yausername.youtubedl_android.mapper.VideoInfo
-import java.net.URL
+import coil.load
 
 class MaterialHomeFragment : Fragment() {
     private val handler = Handler(Looper.getMainLooper())
@@ -250,10 +249,13 @@ class MaterialHomeFragment : Fragment() {
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
             statusView?.text = "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل"
             val imageUrl = info.thumbnail
-            if (!imageUrl.isNullOrBlank()) Thread {
-                val bitmap = runCatching { URL(imageUrl).openStream().use { BitmapFactory.decodeStream(it) } }.getOrNull()
-                if (bitmap != null && isAdded) activity?.runOnUiThread { previewImage?.setImageBitmap(bitmap) }
-            }.start()
+            if (!imageUrl.isNullOrBlank()) {
+                previewImage?.load(imageUrl) {
+                    crossfade(true)
+                    placeholder(android.R.drawable.ic_menu_gallery)
+                    error(android.R.drawable.ic_menu_report_image)
+                }
+            }
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
             if (showSheet) showDownloadOptions(info, 1, url)
