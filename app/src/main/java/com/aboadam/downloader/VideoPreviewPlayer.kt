@@ -53,6 +53,11 @@ class VideoPreviewPlayer(
             .build()
         exoPlayer = player
         playerView.player = player
+        playerView.useController = true
+        playerView.setControllerShowTimeoutMs(5000)
+        playerView.setControllerHideOnTouch(true)
+        playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+        playerView.setKeepContentOnPlayerReset(true)
 
         val videoSource = mediaSourceFactory.createMediaSource(
             MediaItem.fromUri(Uri.parse(videoUrl))

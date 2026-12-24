@@ -94,11 +94,15 @@ class MaterialHomeFragment : Fragment() {
         if(parsed.isNotEmpty()){
             previewStreamUrl=parsed.firstOrNull{it.type==1}?.url
             previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
-            previewHeaders=parsed.firstOrNull{it.type==1}?.headers ?: emptyMap()
+            previewHeaders=(parsed.firstOrNull{it.type==1}?.headers ?: emptyMap()) +
+                (parsed.firstOrNull{it.type==2}?.headers ?: emptyMap())
             previewExtractionInProgress=false
             stopShimmer()
-            titleView?.text=capturedPageTitle.ifBlank { "فيديو من ${PlatformConfig.resolveProfile(url).name}" }
-            statusView?.text="تم التقاط ${parsed.size} مسار من مشغل الصفحة • اضغط أيقونة الفيديو أو الصوت لعرض الجودات"
+            titleView?.text=capturedPageTitle.takeIf { it.isNotBlank() && !it.contains("(@") }
+                ?: "فيديو من ${PlatformConfig.resolveProfile(url).name}"
+            statusView?.text=if(previewStreamUrl!=null)
+                "المعاينة جاهزة من المتصفح • تم التقاط ${parsed.size} مسار"
+                else "تم التقاط مسارات صوتية • اختر زر الموسيقى لعرض الجودات"
             if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,previewAudioUrl)
             showCapturedFallbackSheetIfNeeded()
         }else if(pendingPreviewError!=null){
@@ -236,10 +240,13 @@ class MaterialHomeFragment : Fragment() {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             includeFontPadding = false
             setPadding(dp(12), dp(10), dp(14), dp(10))
-            setBackgroundColor(0xB30B132B.toInt())
+            setBackground(android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xD90B132B.toInt(), 0x000B132B)
+            ))
         }
         titleView = title
-        previewFrame.addView(title, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        previewFrame.addView(title, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
 
         val qualityButtons = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -253,12 +260,12 @@ class MaterialHomeFragment : Fragment() {
             icon = ContextCompat.getDrawable(context, R.drawable.ic_video_camera)
             iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
             iconPadding = dp(0)
-            iconSize = dp(30)
+            iconSize = dp(24)
             insetTop = 0
             insetBottom = 0
             setTextColor(android.graphics.Color.WHITE)
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
-            cornerRadius = dp(12)
+            cornerRadius = dp(13)
             contentDescription = "جودات الفيديو"
         }
         val audioButton = com.google.android.material.button.MaterialButton(context).apply {
@@ -277,16 +284,16 @@ class MaterialHomeFragment : Fragment() {
             cornerRadius = dp(12)
             contentDescription = "جودات الصوت والموسيقى"
         }
-        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(56), dp(56)))
-        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(56), dp(56)).apply {
+        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
             marginStart = dp(8)
         })
         previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END
-        ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
+            Gravity.BOTTOM or Gravity.START
+        ).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
         previewCard.addView(previewFrame)
-        root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(190)).apply {
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(4)
             bottomMargin = dp(8)
         })
@@ -607,12 +614,20 @@ class MaterialHomeFragment : Fragment() {
             }else if(capturedStreamOptions.isNotEmpty()){
                 previewExtractionInProgress=false
                 stopShimmer()
+                previewStreamUrl=capturedStreamOptions.firstOrNull{it.type==1}?.url
+                previewAudioUrl=capturedStreamOptions.firstOrNull{it.type==2}?.url
+                previewHeaders=(capturedStreamOptions.firstOrNull{it.type==1}?.headers ?: emptyMap()) +
+                    (capturedStreamOptions.firstOrNull{it.type==2}?.headers ?: emptyMap())
+                titleView?.text=capturedPageTitle.takeIf { it.isNotBlank() && !it.contains("(@") }
+                    ?: "فيديو من ${PlatformConfig.resolveProfile(url).name}"
+                statusView?.text="المحرك الأساسي لم يتعرف على الرابط، لكن تم تجهيز المعاينة من المسار المباشر."
+                if(pendingPlayback && !previewStreamUrl.isNullOrBlank()) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
                 showCapturedFallbackSheetIfNeeded()
             }else{
                 previewExtractionInProgress=false
                 stopShimmer()
-                statusView?.text="تعذر جلب المعاينة"
-                titleView?.text="فشل استخراج بيانات الرابط"
+                statusView?.text="لم تنجح الطريقة الأولى؛ جاري إظهار بديل المتصفح إن توفر."
+                titleView?.text="جاري محاولة المعاينة البديلة"
                 if(isAdded)Toast.makeText(requireContext(),message,Toast.LENGTH_LONG).show()
             }
         })
