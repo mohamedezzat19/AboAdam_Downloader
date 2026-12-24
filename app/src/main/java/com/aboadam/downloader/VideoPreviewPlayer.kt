@@ -50,6 +50,7 @@ class VideoPreviewPlayer(
             .setMediaSourceFactory(mediaFactory)
             .build()
         exoPlayer = player
+        player.volume = 1f
         playerView.player = player
         playerView.useController = true
         playerView.setControllerShowTimeoutMs(4500)
@@ -98,10 +99,22 @@ class VideoPreviewPlayer(
         return builder.build()
     }
 
-    fun pause() { exoPlayer?.pause() }
+    fun pause() {
+        exoPlayer?.let {
+            it.playWhenReady = false
+            it.pause()
+            it.volume = 0f
+        }
+    }
+
+    fun mute() { exoPlayer?.volume = 0f }
 
     fun release() {
-        exoPlayer?.release()
+        exoPlayer?.let {
+            it.playWhenReady = false
+            it.volume = 0f
+            it.release()
+        }
         exoPlayer = null
         playerView.player = null
     }

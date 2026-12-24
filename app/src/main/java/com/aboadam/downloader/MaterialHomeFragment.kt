@@ -210,6 +210,7 @@ class MaterialHomeFragment : Fragment() {
                 previewImage?.setImageDrawable(null)
                 playerView?.visibility = View.GONE
                 playerController?.pause()
+                playerController?.mute()
             }
         }
         urlRow.addView(clearButton, LinearLayout.LayoutParams(dp(36), dp(40)))
@@ -456,9 +457,13 @@ class MaterialHomeFragment : Fragment() {
     }
 
     private fun showTypingOnlyUi() {
+        // Never leave an audio-only player running behind the URL-entry screen.
+        playerController?.pause()
+        playerController?.mute()
         statusView?.visibility = View.GONE
         previewCardView?.visibility = View.GONE
         playerCardView?.visibility = View.GONE
+        playerView?.visibility = View.GONE
         sourceUrlView?.visibility = View.GONE
         activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.GONE
         pendingPreview?.let(handler::removeCallbacks)
@@ -504,7 +509,11 @@ class MaterialHomeFragment : Fragment() {
 
     private fun openPreviewPlayer(videoUrl: String, audioUrl: String?) {
         val player = playerView ?: return
+        // The previous flow hid PlayerView during extraction and never made it visible again.
         playerCardView?.visibility = View.VISIBLE
+        player.visibility = View.VISIBLE
+        playerCardView?.bringToFront()
+        playerCardView?.requestLayout()
         sourceUrlView?.apply { text = "رابط المصدر: ${currentUrl()}"; visibility = View.VISIBLE }
         if (playerController == null) playerController = PreviewPlayerController(requireContext())
         playerController?.attach(player)
@@ -621,6 +630,9 @@ class MaterialHomeFragment : Fragment() {
         previewCardView?.visibility = View.VISIBLE
         statusView?.visibility = View.VISIBLE
         activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
+        playerController?.pause()
+        playerController?.mute()
+        playerCardView?.visibility = View.GONE
         playerView?.visibility = View.GONE
         val profile = PlatformConfig.resolveProfile(url)
         val browserFirst = profile.name == "Threads" || profile.name == "TikTok"
@@ -686,7 +698,9 @@ class MaterialHomeFragment : Fragment() {
     }
 
     override fun onPause() {
+        // Mute synchronously as well as pausing, so no hidden preview audio leaks.
         playerController?.pause()
+        playerController?.mute()
         super.onPause()
     }
 

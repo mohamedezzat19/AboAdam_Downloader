@@ -9,8 +9,8 @@ android {
         applicationId = "com.aboadam.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 33
-        versionName = "1.1.31"
+        versionCode = 34
+        versionName = "1.1.32"
         // Ship only the ARM64 ABI used by supported phones and Android TV devices.
         // Excluding x86_64 removes a second copy of the bundled Python/FFmpeg runtimes.
         ndk { abiFilters += listOf("arm64-v8a") }
