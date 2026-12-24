@@ -9,6 +9,7 @@ import android.view.View
 import android.view.WindowManager
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.net.Uri
 import android.os.Bundle
 import android.webkit.CookieManager
@@ -45,6 +46,8 @@ class BrowserExtractorActivity : Activity() {
     private val hiddenCapture get() = intent.getBooleanExtra(EXTRA_HIDDEN_CAPTURE, false)
     private val mainHandler = Handler(Looper.getMainLooper())
     private var hiddenFinishRunnable: Runnable? = null
+    @Volatile private var pendingSpecialExtractors = 0
+    private var hiddenCaptureDeadlineAtMs = 0L
     private fun dp(v:Int)=(v*resources.displayMetrics.density).toInt()
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -92,7 +95,7 @@ class BrowserExtractorActivity : Activity() {
         if(hiddenCapture){root.removeAllViews();root.setPadding(0,0,0,0);root.setBackgroundColor(Color.TRANSPARENT);web.alpha=0.01f;web.importantForAccessibility=View.IMPORTANT_FOR_ACCESSIBILITY_NO;root.addView(web,LinearLayout.LayoutParams(1,1));window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT));window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);window.setWindowAnimations(0)}
         setContentView(root)
         if(address.text.isNotBlank())loadAddress()
-        if(hiddenCapture)mainHandler.postDelayed({finishHiddenCapture()},30000L)
+        if(hiddenCapture){hiddenCaptureDeadlineAtMs=SystemClock.elapsedRealtime()+30000L;mainHandler.postDelayed({finishHiddenCapture(true)},30000L)}
     }
 
     private fun loadAddress(){
@@ -116,8 +119,20 @@ class BrowserExtractorActivity : Activity() {
     private fun isHttp(u:String)=u.startsWith("http://",true)||u.startsWith("https://",true)
     private fun runQuickFallback(url:String){
         val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("")
-        if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com")||host=="threads.net"||host.endsWith(".threads.net")))return
+        val isX = host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com")
+        if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||isX||host=="threads.net"||host.endsWith(".threads.net")))return
         synchronized(quickFallbackPages){if(!quickFallbackPages.add(url))return}
+        if(isX){
+            pendingSpecialExtractors++
+            XMediaSyndicationExtractor.extract(url,object:XMediaSyndicationExtractor.Callback{
+                override fun onResult(variants:List<XMediaSyndicationExtractor.Variant>,error:String?){
+                    val xHeaders=linkedMapOf("user-agent" to "Googlebot","referer" to "https://platform.twitter.com/","accept" to "*/*")
+                    variants.forEach{v->add(v.url,pageTitle,"X • "+v.label,1,"best",xHeaders)}
+                    pendingSpecialExtractors=(pendingSpecialExtractors-1).coerceAtLeast(0)
+                    if(hiddenCapture)scheduleHiddenFinish()
+                }
+            })
+        }
         val cookies=runCatching{CookieManager.getInstance().getCookie(url)}.getOrNull()
         FastMediaExtractor.extractDirectMedia(url,cookies,object:FastMediaExtractor.ExtractorCallback{
             override fun onSuccess(videoUrl:String,platform:String){add(videoUrl,pageTitle,platform+" • استخراج صفحة احتياطي",1,"best",headers(emptyMap(),videoUrl))}
@@ -175,7 +190,7 @@ class BrowserExtractorActivity : Activity() {
             synchronized(lock){
                 if(items.any{it.url==item.url&&it.type==item.type&&it.format==item.format}||items.size>=40)return@synchronized
                 items.add(item);if(selected==null&&type==1)selected=item
-                if(hiddenCapture){hiddenFinishRunnable?.let(mainHandler::removeCallbacks);hiddenFinishRunnable=Runnable{finishHiddenCapture()};mainHandler.postDelayed(hiddenFinishRunnable!!,4000L);status.text="تم التقاط مسار وسائط";return@synchronized}
+                if(hiddenCapture){scheduleHiddenFinish();status.text="تم التقاط مسار وسائط";return@synchronized}
                 results.addView(Button(this).apply{
                     text=(if(type==1)"🎬 " else "🎵 ")+label+" • "+item.title.take(42);isAllCaps=false
                     setOnClickListener{selected=item;status.text="تم تحديد: "+item.label}
@@ -184,7 +199,21 @@ class BrowserExtractorActivity : Activity() {
             }
         }
     }
-    private fun finishHiddenCapture(){if(!hiddenCapture||isFinishing)return;val payload=ArrayList<String>();synchronized(lock){items.forEach{item->val h=JSONObject();item.headers.forEach{(k,v)->h.put(k,v)};payload.add(JSONObject().put("url",item.url).put("title",item.title).put("label",item.label).put("type",item.type).put("format",item.format).put("headers",h).toString())}};setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload));finish()}
+    private fun scheduleHiddenFinish(delayMs:Long=4000L){
+        if(!hiddenCapture||isFinishing)return
+        hiddenFinishRunnable?.let(mainHandler::removeCallbacks)
+        hiddenFinishRunnable=Runnable{finishHiddenCapture(false)}
+        mainHandler.postDelayed(hiddenFinishRunnable!!,delayMs)
+    }
+    private fun finishHiddenCapture(force:Boolean=false){
+        if(!hiddenCapture||isFinishing)return
+        if(!force&&pendingSpecialExtractors>0&&SystemClock.elapsedRealtime()<hiddenCaptureDeadlineAtMs){
+            scheduleHiddenFinish(1200L);return
+        }
+        val payload=ArrayList<String>()
+        synchronized(lock){items.forEach{item->val h=JSONObject();item.headers.forEach{(k,v)->h.put(k,v)};payload.add(JSONObject().put("url",item.url).put("title",item.title).put("label",item.label).put("type",item.type).put("format",item.format).put("headers",h).toString())}}
+        setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload));finish()
+    }
     private fun castCompatibleUserAgent(url:String):String{val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("");val desktop=host=="instagram.com"||host.endsWith(".instagram.com")||host=="threads.net"||host.endsWith(".threads.net")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com");val mobile="Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";return if(desktop)mobile.replace(Regex("\\(Linux; Android [^)]+\\)"),"(Windows NT 10.0; Win64; x64)").replace(" Mobile","") else mobile}
     private fun choose(type:Int){
         val item=synchronized(lock){selected?.takeIf{it.type==type}?:items.firstOrNull{it.type==type}}
