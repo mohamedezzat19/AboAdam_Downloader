@@ -219,11 +219,17 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
                 val extractedInfo = info ?: throw (lastError ?: IllegalStateException("تعذر استخراج بيانات الفيديو"))
-                val playableFormats = extractedInfo.formats.orEmpty().count {
-                    it.vcodec?.contains("none", true) != true && (it.height > 0 || !it.vcodec.isNullOrBlank()) ||
-                        it.acodec?.isNotBlank() == true
+                val videoFormatCount = extractedInfo.formats.orEmpty().count {
+                    !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true &&
+                        (it.height > 0 || !it.vcodec.isNullOrBlank())
                 }
-                DownloadDiagnostics.write(context, "PREVIEW_EXTRACTOR success title=${extractedInfo.title} formats=${extractedInfo.formats?.size ?: 0} playable=$playableFormats")
+                val audioFormatCount = extractedInfo.formats.orEmpty().count {
+                    !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) == true &&
+                        !it.acodec.isNullOrBlank()
+                }
+                val playableFormats = videoFormatCount + audioFormatCount
+                DownloadDiagnostics.write(context,
+                    "PREVIEW_EXTRACTOR success title=${extractedInfo.title} formats=${extractedInfo.formats?.size ?: 0} video=$videoFormatCount audio=$audioFormatCount playable=$playableFormats")
                 if (playableFormats == 0) {
                     throw IllegalStateException("يوتيوب أعاد صور المعاينة فقط دون صيغ صوت أو فيديو. جرّب تسجيل الدخول عبر cookies.txt من إعدادات الوصول، ثم أعد المحاولة.")
                 }
