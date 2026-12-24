@@ -69,6 +69,8 @@
             android:background="#16213E"
             app:itemIconTint="#E0FBFC"
             app:itemTextColor="#E0FBFC"
+            app:itemTextAppearanceActive="@style/TextAppearance.AboAdamDownloader.BottomNavigation"
+            app:itemTextAppearanceInactive="@style/TextAppearance.AboAdamDownloader.BottomNavigation"
             app:labelVisibilityMode="labeled" />
     </LinearLayout>
 </FrameLayout>
