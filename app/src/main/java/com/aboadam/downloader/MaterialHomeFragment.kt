@@ -108,28 +108,44 @@ class MaterialHomeFragment : Fragment() {
                     }
                 }.thenBy { it.label.length }
             ).firstOrNull()
-            previewStreamUrl = capturedVideo?.url
-            // Play the captured video stream as-is; do not combine unrelated audio tracks.
-            previewAudioUrl = null
-            previewHeaders = capturedVideo?.headers ?: emptyMap()
-            previewExtractionInProgress=false
-            stopShimmer()
-            titleView?.text = cleanPreviewTitle(capturedPageTitle, url)
-            titleView?.visibility = View.VISIBLE
+            val isYouTube = PlatformConfig.resolveProfile(url).name == "YouTube"
+            // Do not let an audio-only browser sniff overwrite the working video URL
+            // and formats already returned by yt-dlp/NewPipe.
+            if (capturedVideo != null) {
+                previewStreamUrl = capturedVideo.url
+                previewAudioUrl = null
+                previewHeaders = capturedVideo.headers
+            }
+            val hasPrimaryVideo = !previewStreamUrl.isNullOrBlank()
+            if (!isYouTube || capturedVideo != null || hasPrimaryVideo) {
+                previewExtractionInProgress=false
+                stopShimmer()
+            }
+            if (capturedPageTitle.isNotBlank() && (titleView?.text.isNullOrBlank() || latestInfo == null)) {
+                titleView?.text = cleanPreviewTitle(capturedPageTitle, url)
+                titleView?.visibility = View.VISIBLE
+            }
             val videoCount = parsed.count { it.type == 1 }
             val audioCount = parsed.count { it.type == 2 }
             DownloadDiagnostics.write(requireContext(),
-                "BROWSER_CAPTURE_CLASSIFIED video=$videoCount audio=$audioCount selected=" + if (capturedVideo == null) "none" else "video")
-            statusView?.text=if(previewStreamUrl!=null)
-                "المعاينة جاهزة من المتصفح • فيديو: $videoCount • صوت: $audioCount"
-                else "تم التقاط مسارات صوتية فقط • اضغط زر الموسيقى لعرض الخيارات"
-            if (autoShowFormatsOnNextExtraction && parsed.isNotEmpty()) {
-                autoShowFormatsOnNextExtraction = false
-                showCapturedDownloadOptions(1)
+                "BROWSER_CAPTURE_CLASSIFIED video=$videoCount audio=$audioCount selected=" +
+                    if (capturedVideo != null) "video" else if (hasPrimaryVideo) "primary" else "none")
+            statusView?.text=when {
+                capturedVideo != null -> "المعاينة جاهزة من المتصفح • فيديو: $videoCount • صوت: $audioCount"
+                hasPrimaryVideo -> "تم الحفاظ على فيديو المحرك الأساسي • صوت ملتقط: $audioCount"
+                else -> "تم التقاط مسارات صوتية فقط • جاري انتظار مسارات الفيديو"
             }
-            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank()) {
-                openPreviewPlayer(previewStreamUrl!!,null)
-            } else if (previewStreamUrl.isNullOrBlank()) {
+            // YouTube's main extractor supplies the full adaptive quality list. Never
+            // open an audio-only browser list over it; let onInfo display the full panel.
+            if (autoShowFormatsOnNextExtraction && parsed.isNotEmpty() &&
+                (!isYouTube || capturedVideo != null)) {
+                autoShowFormatsOnNextExtraction = false
+                if (capturedVideo != null) showCapturedDownloadOptions(1)
+                else showCapturedDownloadOptions(if (videoCount > 0) 1 else 2)
+            }
+            if(pendingPlayback && !previewStreamUrl.isNullOrBlank()) {
+                openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
+            } else if (previewStreamUrl.isNullOrBlank() && !isYouTube) {
                 pendingPlayback = false
             }
         }else{
