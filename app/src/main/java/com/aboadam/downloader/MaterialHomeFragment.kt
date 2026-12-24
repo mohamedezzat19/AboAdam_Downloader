@@ -744,7 +744,7 @@ class MaterialHomeFragment : Fragment() {
             if (showSheet) showDownloadOptions(info, 1, url)
         }, onError = { message ->
             pendingPreviewError=message
-            pendingPlayback=false
+            // Preserve pendingPlayback until the browser fallback returns.
             if(hiddenCaptureFinishedFor!=url){
                 // Keep a user's play request alive until the hidden browser fallback completes.
                 previewExtractionInProgress=true
