@@ -768,7 +768,9 @@ class MaterialHomeFragment : Fragment() {
                     (it.height > 0 || !it.vcodec.isNullOrBlank())
             }.sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
                 .thenByDescending { it.tbr })
-            updatePreviewQualityLabel()
+            previewAudioFormats = info.formats.orEmpty().filter {
+                !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) == true && !it.acodec.isNullOrBlank()
+            }.sortedByDescending { it.abr }
             val streams = resolvePreviewStreams(info, preferredPreviewHeight())
             previewStreamUrl = streams.first
             previewAudioUrl = streams.second

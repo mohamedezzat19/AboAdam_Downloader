@@ -106,7 +106,7 @@ class VideoPreviewPlayer(
             background = GradientDrawable().apply {
                 setColor(0xB8000000.toInt())
                 cornerRadius = 18f
-                setStroke(1, 0x557FFFFFFF)
+                setStroke(1, 0x55FFFFFF.toInt())
             }
         }
         fun action(icon: Int, description: String, click: () -> Unit): ImageButton =
@@ -114,7 +114,7 @@ class VideoPreviewPlayer(
                 setImageResource(icon)
                 contentDescription = description
                 setColorFilter(Color.WHITE)
-                scaleType = ImageButton.ScaleType.CENTER_INSIDE
+                scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                 background = GradientDrawable().apply {
                     setColor(Color.TRANSPARENT)
                     cornerRadius = 12f
