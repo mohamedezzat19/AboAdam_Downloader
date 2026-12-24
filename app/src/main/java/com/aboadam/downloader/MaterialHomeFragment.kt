@@ -111,7 +111,7 @@ class MaterialHomeFragment : Fragment() {
             val isYouTube = PlatformConfig.resolveProfile(url).name == "YouTube"
             // Do not let an audio-only browser sniff overwrite the working video URL
             // and formats already returned by yt-dlp/NewPipe.
-            if (capturedVideo != null) {
+            if (capturedVideo != null && (!isYouTube || latestInfo == null)) {
                 previewStreamUrl = capturedVideo.url
                 previewAudioUrl = null
                 previewHeaders = capturedVideo.headers
@@ -779,7 +779,7 @@ class MaterialHomeFragment : Fragment() {
             audios,
             initialTab,
             url,
-            capturedStreamOptions.toList()
+            if (PlatformConfig.resolveProfile(url).name.equals("YouTube", ignoreCase = true)) emptyList() else capturedStreamOptions.toList()
         ) { selectedUrl, format, mode, options ->
             (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, info.title)
         }
