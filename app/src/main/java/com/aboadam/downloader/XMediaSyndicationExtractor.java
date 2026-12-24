@@ -19,7 +19,6 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import okhttp3.Call;
-import okhttp3.Callback;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -99,7 +98,7 @@ public final class XMediaSyndicationExtractor {
                 .header("Referer", "https://platform.twitter.com/")
                 .get().build();
 
-        CLIENT.newCall(request).enqueue(new Callback() {
+        CLIENT.newCall(request).enqueue(new okhttp3.Callback() {
             @Override public void onFailure(Call call, java.io.IOException error) {
                 deliver(callback, new ArrayList<>(), "فشل اتصال استخراج X");
             }
