@@ -131,6 +131,7 @@ class MaterialHomeFragment : Fragment() {
             statusView?.text="المتصفح المخفي لم يلتقط فيديو أو صوتًا صالحًا من الصفحة."
             if(!pendingPreviewError.isNullOrBlank()) {
                 DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_EMPTY after_preview_error=true")
+                pendingPlayback = false
                 Toast.makeText(requireContext(),pendingPreviewError,Toast.LENGTH_LONG).show()
             } else {
                 DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_EMPTY")
@@ -258,9 +259,10 @@ class MaterialHomeFragment : Fragment() {
             clipToOutline = true
         }
         val thumb = ImageView(context).apply {
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            // Keep the complete thumbnail visible; never zoom into/crop faces.
+            scaleType = ImageView.ScaleType.FIT_CENTER
             contentDescription = "صورة معاينة الفيديو"
-            setBackgroundColor(0xFF1F232E.toInt())
+            setBackgroundColor(0xFF111722.toInt())
         }
         previewImage = thumb
         previewFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
@@ -600,6 +602,10 @@ class MaterialHomeFragment : Fragment() {
     private fun requestPreview(showSheet: Boolean) {
         val url = currentUrl()
         if (url.isBlank()) return
+        if(hiddenCaptureFinishedFor==url && capturedStreamOptions.isEmpty()) {
+            hiddenCaptureRequestedFor = ""
+            hiddenCaptureFinishedFor = ""
+        }
         if(hiddenCaptureRequestedFor!=url){
             hiddenCaptureRequestedFor=url
             hiddenCaptureFinishedFor=""
@@ -674,8 +680,9 @@ class MaterialHomeFragment : Fragment() {
             pendingPreviewError=message
             pendingPlayback=false
             if(hiddenCaptureFinishedFor!=url){
+                // Keep a user's play request alive until the hidden browser fallback completes.
                 previewExtractionInProgress=true
-                statusView?.text="محرك الروابط لم يتعرف على المصدر؛ المتصفح المخفي ما زال يلتقط روابط التشغيل والجودات..."
+                statusView?.text="المحرك الأول لم يتعرف على المصدر؛ بننتظر التقاط المتصفح المخفي..."
             }else if(capturedStreamOptions.isNotEmpty()){
                 previewExtractionInProgress=false
                 stopShimmer()
@@ -692,7 +699,11 @@ class MaterialHomeFragment : Fragment() {
                 stopShimmer()
                 statusView?.text="لم تنجح الطريقة الأولى؛ جاري إظهار بديل المتصفح إن توفر."
                 titleView?.text="جاري محاولة المعاينة البديلة"
-                if(isAdded)Toast.makeText(requireContext(),message,Toast.LENGTH_LONG).show()
+                // Avoid reporting a terminal failure while browser capture is still in progress.
+                if (hiddenCaptureFinishedFor == url && isAdded) {
+                    pendingPlayback = false
+                    Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+                }
             }
         })
     }
