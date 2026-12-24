@@ -99,43 +99,40 @@ class VideoPreviewPlayer(
 
     private fun installPlayerActions() {
         controls?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        // Actions are children of Media3 native controller controls, not a permanent overlay.
-        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
-        fun action(icon: Int, description: String, click: () -> Unit): ImageButton =
-            ImageButton(context).apply {
-                setImageResource(icon)
-                contentDescription = description
+        val settingsId = context.resources.getIdentifier("exo_settings", "id", "androidx.media3.ui")
+        val settingsButton = if (settingsId != 0) playerView.findViewById<View>(settingsId) else null
+        settingsButton?.setOnClickListener { onSettings() }
+
+        // Use PlayerView's real fullscreen control, so it follows the controller's native visibility.
+        playerView.setFullscreenButtonClickListener(
+            PlayerView.FullscreenButtonClickListener { _ -> toggleFullscreen() }
+        )
+
+        // Mute is the only added action; insert it directly into Media3's native control row.
+        val basicControlsId = context.resources.getIdentifier("exo_basic_controls", "id", "androidx.media3.ui")
+        val basicControls = if (basicControlsId != 0) playerView.findViewById<ViewGroup>(basicControlsId) else null
+        if (basicControls != null) {
+            val muteButton = ImageButton(context).apply {
+                setImageResource(android.R.drawable.ic_lock_silent_mode_off)
+                contentDescription = "كتم الصوت"
                 setColorFilter(Color.WHITE)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                 background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
-                setOnClickListener { click() }
                 val size = (38 * context.resources.displayMetrics.density).toInt()
-                layoutParams = LinearLayout.LayoutParams(size, size)
+                layoutParams = ViewGroup.LayoutParams(size, size)
             }
-        row.addView(action(android.R.drawable.ic_menu_manage, "إعدادات المشغل", onSettings))
-        val muteButton = action(android.R.drawable.ic_lock_silent_mode_off, "كتم الصوت") {}
-        muteButton.setOnClickListener {
-            muted = !muted
-            exoPlayer?.volume = if (muted) 0f else 1f
-            muteButton.setImageResource(if (muted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off)
-            muteButton.contentDescription = if (muted) "إلغاء كتم الصوت" else "كتم الصوت"
+            muteButton.setOnClickListener {
+                muted = !muted
+                exoPlayer?.volume = if (muted) 0f else 1f
+                muteButton.setImageResource(
+                    if (muted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off
+                )
+                muteButton.contentDescription = if (muted) "إلغاء كتم الصوت" else "كتم الصوت"
+            }
+            val settingsIndex = settingsButton?.let { basicControls.indexOfChild(it) } ?: basicControls.childCount
+            basicControls.addView(muteButton, settingsIndex.coerceAtLeast(0))
+            controls = muteButton
         }
-        row.addView(muteButton)
-        row.addView(action(android.R.drawable.ic_menu_crop, "ملء الشاشة", ::toggleFullscreen))
-        val barId = context.resources.getIdentifier("exo_bottom_bar", "id", "androidx.media3.ui")
-        val nativeBar = if (barId != 0) playerView.findViewById<ViewGroup>(barId) else null
-        if (nativeBar != null) {
-            nativeBar.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        } else {
-            row.visibility = View.GONE
-            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
-            lp.bottomMargin = (48 * context.resources.displayMetrics.density).toInt()
-            lp.marginEnd = (8 * context.resources.displayMetrics.density).toInt()
-            playerView.addView(row, lp)
-            val visibilityListener = PlayerView.ControllerVisibilityListener { visibility: Int -> row.visibility = visibility }
-            playerView.setControllerVisibilityListener(visibilityListener)
-        }
-        controls = row
     }
 
     private fun toggleFullscreen() {
