@@ -48,6 +48,9 @@ class MaterialHomeFragment : Fragment() {
     private var urlInput: EditText? = null
     private var previewStreamUrl: String? = null
     private var previewAudioUrl: String? = null
+    private var previewHeaders: Map<String, String> = emptyMap()
+    private var playerCardView: MaterialCardView? = null
+    private var sourceUrlView: TextView? = null
     private var previewExtractionInProgress = false
     private var pendingPlayback = false
     private var shimmerOverlay: View? = null
@@ -91,6 +94,7 @@ class MaterialHomeFragment : Fragment() {
         if(parsed.isNotEmpty()){
             previewStreamUrl=parsed.firstOrNull{it.type==1}?.url
             previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
+            previewHeaders=parsed.firstOrNull{it.type==1}?.headers ?: emptyMap()
             previewExtractionInProgress=false
             stopShimmer()
             titleView?.text=capturedPageTitle.ifBlank { "فيديو من ${PlatformConfig.resolveProfile(url).name}" }
@@ -165,6 +169,9 @@ class MaterialHomeFragment : Fragment() {
                 lastRequestedUrl = ""
                 previewStreamUrl = null
                 previewAudioUrl = null
+                previewHeaders = emptyMap()
+                playerCardView?.visibility = View.GONE
+                sourceUrlView?.visibility = View.GONE
                 capturedStreamOptions.clear()
                 hiddenCaptureRequestedFor=""
                 pendingPlayback = false
@@ -279,24 +286,75 @@ class MaterialHomeFragment : Fragment() {
             Gravity.TOP or Gravity.END
         ).apply { setMargins(dp(12), dp(12), dp(12), dp(12)) })
         previewCard.addView(previewFrame)
-        root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(210)).apply {
+        root.addView(previewCard, LinearLayout.LayoutParams(-1, dp(190)).apply {
             topMargin = dp(4)
             bottomMargin = dp(8)
         })
+        previewCard.post {
+            val lp = previewCard.layoutParams
+            if (previewCard.width > 0) { lp.height = (previewCard.width * 9f / 16f).toInt(); previewCard.layoutParams = lp }
+        }
 
+        val playerCard = card(context).apply {
+            radius = dp(20).toFloat()
+            clipToOutline = true
+            visibility = View.GONE
+            setCardBackgroundColor(0xFF090D16.toInt())
+        }
+        playerCardView = playerCard
         val player = PlayerView(context).apply {
-            layoutParams = LinearLayout.LayoutParams(-1, dp(174))
             useController = true
-            setControllerShowTimeoutMs(2600)
+            setControllerShowTimeoutMs(4500)
             setControllerHideOnTouch(true)
             setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
             resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
             setKeepContentOnPlayerReset(true)
-            visibility = View.GONE
+            setShutterBackgroundColor(0xFF090D16.toInt())
             setBackgroundColor(0xFF090D16.toInt())
         }
         playerView = player
-        root.addView(player)
+        playerCard.addView(player, ViewGroup.LayoutParams(-1, dp(210)))
+        root.addView(playerCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            topMargin = dp(6)
+            bottomMargin = dp(6)
+        })
+        playerCard.post {
+            if (playerCard.width > 0) {
+                val lp = player.layoutParams
+                lp.height = (playerCard.width * 9f / 16f).toInt()
+                player.layoutParams = lp
+            }
+        }
+        val source = text(context, "", 11f).apply {
+            setTextColor(0xFFB9C9E4.toInt())
+            maxLines = 2
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            textDirection = View.TEXT_DIRECTION_LTR
+            gravity = Gravity.START or Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            visibility = View.GONE
+            setOnClickListener {
+                val link = currentUrl()
+                if (link.isNotBlank()) runCatching {
+                    startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link)))
+                }.onFailure {
+                    val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Source URL", link))
+                    Toast.makeText(requireContext(), "تم نسخ رابط المصدر", Toast.LENGTH_SHORT).show()
+                }
+            }
+            setOnLongClickListener {
+                val link = currentUrl()
+                if (link.isNotBlank()) {
+                    val cm = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Source URL", link))
+                    Toast.makeText(requireContext(), "تم نسخ رابط المصدر", Toast.LENGTH_SHORT).show()
+                }
+                true
+            }
+        }
+        sourceUrlView = source
+        root.addView(source, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         previewCard.setOnClickListener {
             val stream = previewStreamUrl
@@ -354,7 +412,8 @@ class MaterialHomeFragment : Fragment() {
     private fun showTypingOnlyUi() {
         statusView?.visibility = View.GONE
         previewCardView?.visibility = View.GONE
-        playerView?.visibility = View.GONE
+        playerCardView?.visibility = View.GONE
+        sourceUrlView?.visibility = View.GONE
         activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.GONE
         pendingPreview?.let(handler::removeCallbacks)
         pendingPreview = null
@@ -399,10 +458,11 @@ class MaterialHomeFragment : Fragment() {
 
     private fun openPreviewPlayer(videoUrl: String, audioUrl: String?) {
         val player = playerView ?: return
-        player.visibility = View.VISIBLE
+        playerCardView?.visibility = View.VISIBLE
+        sourceUrlView?.apply { text = "رابط المصدر: ${currentUrl()}"; visibility = View.VISIBLE }
         if (playerController == null) playerController = PreviewPlayerController(requireContext())
         playerController?.attach(player)
-        playerController?.loadStream(videoUrl, audioUrl)
+        playerController?.loadStream(videoUrl, audioUrl, previewHeaders)
         pendingPlayback = false
     }
 
@@ -522,6 +582,7 @@ class MaterialHomeFragment : Fragment() {
             val streams = resolvePreviewStreams(info)
             previewStreamUrl = streams.first
             previewAudioUrl = streams.second
+            previewHeaders = emptyMap()
             capturedPageTitle = info.title.orEmpty()
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
             statusView?.text = if (previewStreamUrl != null) "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل" else "تم استخراج البيانات، لكن المصدر لم يوفر رابط معاينة مباشر."
@@ -570,6 +631,9 @@ class MaterialHomeFragment : Fragment() {
         playerController?.release()
         playerController = null
         playerView = null
+        playerCardView = null
+        sourceUrlView = null
+        previewHeaders = emptyMap()
         previewImage = null
         previewCardView = null
         titleView = null

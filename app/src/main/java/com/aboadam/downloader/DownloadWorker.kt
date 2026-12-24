@@ -92,7 +92,16 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
 
         DownloadDiagnostics.write(context, "PLATFORM profile=${profile.name} cookies=${cookies != null} cookieHint=${profile.requiresCookiesHint}")
         DownloadDiagnostics.write(context, "GET_INFO begin")
-        val infoRequest = YoutubeDLRequest(url).apply { applyAccessOptions(this) }
+        val infoRequest = YoutubeDLRequest(url).apply {
+            applyAccessOptions(this)
+            var i = 0
+            while (i < extraOptions.size) {
+                val option = extraOptions[i]
+                val next = extraOptions.getOrNull(i + 1)
+                if (next != null && !next.startsWith("--")) { addOption(option, next); i += 2 }
+                else { addOption(option); i += 1 }
+            }
+        }
         val info = youtubeDL.getInfo(infoRequest)
         val outputTitle = sanitizeFileName(requestedTitle?.takeIf { it.isNotBlank() } ?: info.title.orEmpty())
         DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} formats=${info.formats?.size ?: 0} outputTitle=$outputTitle")
