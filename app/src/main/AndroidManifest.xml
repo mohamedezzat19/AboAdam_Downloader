@@ -16,7 +16,7 @@
         android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.AboAdamDownloader">
         <activity android:name=".BrowserExtractorActivity" android:exported="false" android:configChanges="keyboardHidden|orientation|screenSize" android:theme="@style/Theme.AboAdamDownloader.HiddenCapture" />
-        <activity android:name=".MainActivity" android:exported="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

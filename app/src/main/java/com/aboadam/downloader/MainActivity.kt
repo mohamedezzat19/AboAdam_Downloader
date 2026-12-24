@@ -103,6 +103,14 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleUpdateInstallIntent(intent)
+        val shared = intent.getStringExtra(Intent.EXTRA_TEXT)
+            ?: intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)?.toString()
+        if (!shared.isNullOrBlank()) {
+            pager.currentItem = 0
+            pager.post {
+                (supportFragmentManager.findFragmentByTag("f0") as? MaterialHomeFragment)?.acceptSharedUrl(shared)
+            }
+        }
     }
 
     override fun onResume() {

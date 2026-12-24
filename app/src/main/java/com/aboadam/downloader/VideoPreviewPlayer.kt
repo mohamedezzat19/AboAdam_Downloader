@@ -99,49 +99,41 @@ class VideoPreviewPlayer(
 
     private fun installPlayerActions() {
         controls?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            val density = context.resources.displayMetrics.density
-            setPadding((6 * density).toInt(), (5 * density).toInt(), (6 * density).toInt(), (5 * density).toInt())
-            background = GradientDrawable().apply {
-                setColor(0xB8000000.toInt())
-                cornerRadius = 18 * context.resources.displayMetrics.density
-                setStroke(1, 0x55FFFFFF.toInt())
-            }
-        }
+        // Actions are children of Media3 native controller controls, not a permanent overlay.
+        val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         fun action(icon: Int, description: String, click: () -> Unit): ImageButton =
             ImageButton(context).apply {
                 setImageResource(icon)
                 contentDescription = description
                 setColorFilter(Color.WHITE)
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
-                background = GradientDrawable().apply {
-                    setColor(Color.TRANSPARENT)
-                    cornerRadius = 12 * context.resources.displayMetrics.density
-                }
+                background = android.graphics.drawable.ColorDrawable(Color.TRANSPARENT)
                 setOnClickListener { click() }
-                val size = (42 * context.resources.displayMetrics.density).toInt()
+                val size = (38 * context.resources.displayMetrics.density).toInt()
                 layoutParams = LinearLayout.LayoutParams(size, size)
             }
         row.addView(action(android.R.drawable.ic_menu_manage, "إعدادات المشغل", onSettings))
-        val muteButton = action(android.R.drawable.ic_lock_silent_mode_off, "كتم الصوت", {}) 
+        val muteButton = action(android.R.drawable.ic_lock_silent_mode_off, "كتم الصوت") {}
         muteButton.setOnClickListener {
             muted = !muted
             exoPlayer?.volume = if (muted) 0f else 1f
-            muteButton.setImageResource(
-                if (muted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off
-            )
+            muteButton.setImageResource(if (muted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off)
             muteButton.contentDescription = if (muted) "إلغاء كتم الصوت" else "كتم الصوت"
         }
         row.addView(muteButton)
         row.addView(action(android.R.drawable.ic_menu_crop, "ملء الشاشة", ::toggleFullscreen))
-        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-            Gravity.TOP or Gravity.END).apply {
-            topMargin = (8 * context.resources.displayMetrics.density).toInt()
-            marginEnd = (8 * context.resources.displayMetrics.density).toInt()
+        val barId = context.resources.getIdentifier("exo_bottom_bar", "id", "androidx.media3.ui")
+        val nativeBar = if (barId != 0) playerView.findViewById<ViewGroup>(barId) else null
+        if (nativeBar != null) {
+            nativeBar.addView(row, ViewGroup.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else {
+            row.visibility = View.GONE
+            val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.END)
+            lp.bottomMargin = (48 * context.resources.displayMetrics.density).toInt()
+            lp.marginEnd = (8 * context.resources.displayMetrics.density).toInt()
+            playerView.addView(row, lp)
+            playerView.setControllerVisibilityListener { visibility -> row.visibility = visibility }
         }
-        playerView.addView(row, lp)
         controls = row
     }
 

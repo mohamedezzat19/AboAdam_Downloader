@@ -60,6 +60,7 @@ class MaterialHomeFragment : Fragment() {
     private var hiddenCaptureFinishedFor=""
     private var pendingPreviewError: String? = null
     private var capturedFallbackSheetShownFor = ""
+    private var pendingSharedUrl = ""
     private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
     private var previewVideoFormats: List<com.yausername.youtubedl_android.mapper.VideoFormat> = emptyList()
     private var previewAudioFormats: List<com.yausername.youtubedl_android.mapper.VideoFormat> = emptyList()
@@ -91,7 +92,7 @@ class MaterialHomeFragment : Fragment() {
             CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)
         }.getOrNull()}.distinctBy { it.url to it.type }
         if(capturedPageTitle.isBlank()) capturedPageTitle=raw.firstOrNull()?.let { runCatching { JSONObject(it).optString("title") }.getOrNull() }.orEmpty()
-        if(capturedThumbnail.isNotBlank()) previewImage?.load(capturedThumbnail) { crossfade(true); placeholder(android.R.drawable.ic_menu_gallery); error(android.R.drawable.ic_menu_report_image) }
+        if (capturedThumbnail.isNotBlank()) loadPreviewThumbnail(capturedThumbnail, url)
         capturedStreamOptions.clear()
         capturedStreamOptions.addAll(parsed)
         DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_RESULT profile=${PlatformConfig.resolveProfile(url).name} items=${parsed.size}")
@@ -186,9 +187,11 @@ class MaterialHomeFragment : Fragment() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
             setPadding(dp(16), dp(10), dp(16), dp(10))
             background = null
-            val shared = activity.intent?.getStringExtra(android.content.Intent.EXTRA_TEXT)
-            if (!shared.isNullOrBlank()) setText(shared.trim())
-            autoShowFormatsOnNextExtraction = !shared.isNullOrBlank()
+            val shared = pendingSharedUrl.takeIf { it.isNotBlank() }
+                ?: activity.intent?.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+            if (shared.isNotBlank()) setText(normalizeSharedUrl(shared))
+            autoShowFormatsOnNextExtraction = shared.isNotBlank()
+            pendingSharedUrl = ""
         }
         urlInput = input
         val urlRow = LinearLayout(context).apply {
@@ -493,6 +496,23 @@ class MaterialHomeFragment : Fragment() {
         activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
     }
 
+    private fun normalizeSharedUrl(raw: String): String {
+        val trimmed = raw.trim()
+        val start = trimmed.indexOf("http", ignoreCase = true)
+        val candidate = if (start >= 0) trimmed.substring(start).substringBefore(" ").substringBefore("\n") else trimmed
+        return candidate.trim()
+    }
+
+    fun acceptSharedUrl(raw: String) {
+        val shared = normalizeSharedUrl(raw)
+        if (shared.isBlank()) return
+        autoShowFormatsOnNextExtraction = true
+        val input = urlInput
+        if (input == null) { pendingSharedUrl = shared; return }
+        input.setText(shared)
+        input.post { if (isAdded) submitUrl(input) }
+    }
+
     private fun submitUrl(input: EditText) {
         val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
         imm.hideSoftInputFromWindow(input.windowToken, 0)
@@ -657,6 +677,44 @@ class MaterialHomeFragment : Fragment() {
         return fallback to null
     }
 
+    private fun youtubeVideoId(sourceUrl: String): String? = runCatching {
+        val uri = android.net.Uri.parse(sourceUrl)
+        val host = uri.host.orEmpty().lowercase()
+        val parts = uri.pathSegments
+        val id = when {
+            host == "youtu.be" -> uri.lastPathSegment
+            !uri.getQueryParameter("v").isNullOrBlank() -> uri.getQueryParameter("v")
+            else -> {
+                val marker = parts.indexOfFirst { it.equals("shorts", true) || it.equals("embed", true) || it.equals("live", true) }
+                if (marker >= 0) parts.getOrNull(marker + 1) else null
+            }
+        }
+        id?.takeIf { it.matches(Regex("[A-Za-z0-9_-]{6,}")) }
+    }.getOrNull()
+
+    private fun loadPreviewThumbnail(extractedUrl: String?, sourceUrl: String) {
+        val image = previewImage ?: return
+        val id = youtubeVideoId(sourceUrl)
+        val youtubeThumbs = if (id == null) emptyList() else listOf(
+            "https://i.ytimg.com/vi/" + id + "/maxresdefault.jpg",
+            "https://i.ytimg.com/vi/" + id + "/hqdefault.jpg"
+        )
+        val candidates = (youtubeThumbs + listOfNotNull(extractedUrl?.takeIf { it.startsWith("http") })).distinct()
+        image.setImageResource(android.R.drawable.ic_menu_gallery)
+        if (candidates.isEmpty()) return
+        fun tryLoad(index: Int) {
+            image.load(candidates[index]) {
+                crossfade(false)
+                placeholder(android.R.drawable.ic_menu_gallery)
+                error(android.R.drawable.ic_menu_report_image)
+                listener(onError = { _, _ ->
+                    if (index + 1 < candidates.size && image === previewImage) tryLoad(index + 1)
+                })
+            }
+        }
+        tryLoad(0)
+    }
+
     private fun cleanPreviewTitle(raw: String, sourceUrl: String): String {
         val cleaned = raw
             .replace(Regex("\\s*\\(@[^)]*\\)"), "")
@@ -786,14 +844,7 @@ class MaterialHomeFragment : Fragment() {
             titleView?.text = cleanPreviewTitle(info.title.orEmpty(), url)
             titleView?.visibility = View.VISIBLE
             statusView?.text = if (previewStreamUrl != null) "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل" else "تم استخراج البيانات، لكن المصدر لم يوفر رابط معاينة مباشر."
-            val imageUrl = info.thumbnail
-            if (!imageUrl.isNullOrBlank()) {
-                previewImage?.load(imageUrl) {
-                    crossfade(true)
-                    placeholder(android.R.drawable.ic_menu_gallery)
-                    error(android.R.drawable.ic_menu_report_image)
-                }
-            }
+            loadPreviewThumbnail(info.thumbnail, url)
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
             if (pendingPlayback && previewStreamUrl != null) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
