@@ -70,7 +70,13 @@ class BrowserExtractorActivity : Activity() {
             settings.javaScriptEnabled=true;settings.domStorageEnabled=true;settings.mediaPlaybackRequiresUserGesture=!hiddenCapture
             settings.userAgentString=castCompatibleUserAgent(intent.getStringExtra(EXTRA_START_URL).orEmpty())
             webUserAgent=settings.userAgentString
-            addJavascriptInterface(Bridge(),"AboAdamBridge");webChromeClient=WebChromeClient()
+            addJavascriptInterface(Bridge(),"AboAdamBridge");webChromeClient=object:WebChromeClient(){
+                override fun onReceivedTitle(view:WebView?,title:String?){
+                    super.onReceivedTitle(view,title)
+                    val candidate=title?.trim().orEmpty()
+                    if(isUsefulPageTitle(candidate))pageTitle=candidate.take(160)
+                }
+            }
             webViewClient=object:WebViewClient(){
                 override fun onPageStarted(view:WebView?,url:String?,favicon:android.graphics.Bitmap?){super.onPageStarted(view,url,favicon);if(!url.isNullOrBlank()){pageUrl=url;address.setText(url);status.text="جاري فحص مشغل الصفحة وطلبات الفيديو..."}}
                 override fun onPageFinished(view:WebView?,url:String?){super.onPageFinished(view,url);if(!url.isNullOrBlank()){pageUrl=url;runQuickFallback(url)};view?.evaluateJavascript(SNIFFER,null);if(hiddenCapture)view?.evaluateJavascript(HIDDEN_AUTOPLAY,null);status.text="شغّل الفيديو داخل الصفحة إذا لم تظهر روابط بعد."}
@@ -110,12 +116,21 @@ class BrowserExtractorActivity : Activity() {
         @JavascriptInterface fun report(raw:String){
             runCatching{
                 val j=JSONObject(raw);val title=j.optString("title").take(160).ifBlank{pageTitle};val thumbnail=j.optString("thumbnail");if(thumbnail.startsWith("https://")||thumbnail.startsWith("http://"))pageThumbnail=thumbnail;val active=j.optString("active")
-                if(title.isNotBlank())pageTitle=title
+                if(isUsefulPageTitle(title))pageTitle=title.take(160)
                 if(active.isNotBlank()&&isHttp(active))observe(active,headers(emptyMap(),active),title,1)
                 val a=j.optJSONArray("resources")?:return
                 for(i in 0 until minOf(a.length(),60)){val u=a.optString(i);if(isMediaRequest(u,null))observe(u,headers(emptyMap(),u),title)}
             }
         }
+    }
+    private fun isUsefulPageTitle(value:String):Boolean{
+        val title=value.trim()
+        if(title.isBlank()||title.equals("فيديو من المتصفح",true))return false
+        if(title.length<3||title.length>180)return false
+        val normalized=title.lowercase(Locale.ROOT)
+        if(normalized in setOf("tiktok","home | tiktok","for you | tiktok","threads","instagram","facebook"))return false
+        if(normalized.startsWith("http://")||normalized.startsWith("https://"))return false
+        return true
     }
     private fun isHttp(u:String)=u.startsWith("http://",true)||u.startsWith("https://",true)
     private fun runQuickFallback(url:String){
