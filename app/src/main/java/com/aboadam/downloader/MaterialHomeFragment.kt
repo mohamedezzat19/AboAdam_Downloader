@@ -60,6 +60,9 @@ class MaterialHomeFragment : Fragment() {
     private var pendingPreviewError: String? = null
     private var capturedFallbackSheetShownFor = ""
     private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
+    private var previewVideoFormats: List<com.yausername.youtubedl_android.mapper.VideoFormat> = emptyList()
+    private var previewQualityButton: com.google.android.material.button.MaterialButton? = null
+    private val previewQualityPrefs by lazy { requireContext().getSharedPreferences("preview_quality", Context.MODE_PRIVATE) }
 
     private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
@@ -363,6 +366,20 @@ class MaterialHomeFragment : Fragment() {
         }
         playerView = player
         playerCard.addView(player, ViewGroup.LayoutParams(-1, dp(210)))
+        val qualityButton = com.google.android.material.button.MaterialButton(context).apply {
+            text = "جودة المعاينة: تلقائي"
+            textSize = 12f
+            insetTop = 0
+            insetBottom = 0
+            setOnClickListener { showPreviewQualityPicker() }
+        }
+        previewQualityButton = qualityButton
+        playerCard.addView(qualityButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
+            topMargin = dp(4)
+            leftMargin = dp(8)
+            rightMargin = dp(8)
+            bottomMargin = dp(8)
+        })
         root.addView(playerCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
             bottomMargin = dp(6)
@@ -523,13 +540,52 @@ class MaterialHomeFragment : Fragment() {
         pendingPlayback = false
     }
 
-    private fun resolvePreviewStreams(info: VideoInfo): Pair<String?, String?> {
+    private fun preferredPreviewHeight(): Int =
+        previewQualityPrefs.getInt("max_height", 0).coerceAtLeast(0)
+
+    private fun updatePreviewQualityLabel() {
+        val height = preferredPreviewHeight()
+        previewQualityButton?.text = if (height <= 0) "جودة المعاينة: تلقائي" else "جودة المعاينة: ${height}p"
+    }
+
+    private fun showPreviewQualityPicker() {
+        val available = previewVideoFormats.map { it.height }.filter { it > 0 }.distinct().sortedDescending()
+        if (available.isEmpty()) {
+            Toast.makeText(requireContext(), "جودات المعاينة غير متاحة لهذا المصدر", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val choices = listOf("تلقائي (أعلى جودة)") + available.map { "${it}p" }
+        val current = preferredPreviewHeight()
+        val checked = if (current <= 0) 0 else (available.indexOf(current).takeIf { it >= 0 } ?: -1) + 1
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("اختيار جودة المعاينة")
+            .setSingleChoiceItems(choices.toTypedArray(), checked) { dialog, which ->
+                val selectedHeight = if (which == 0) 0 else available[which - 1]
+                previewQualityPrefs.edit().putInt("max_height", selectedHeight).apply()
+                updatePreviewQualityLabel()
+                val info = latestInfo
+                if (info != null) {
+                    val streams = resolvePreviewStreams(info, selectedHeight)
+                    previewStreamUrl = streams.first
+                    previewAudioUrl = streams.second
+                    if (!previewStreamUrl.isNullOrBlank() && playerCardView?.visibility == View.VISIBLE) {
+                        openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
+                    }
+                }
+                dialog.dismiss()
+            }
+            .setNegativeButton("إغلاق", null)
+            .show()
+    }
+
+    private fun resolvePreviewStreams(info: VideoInfo, maxHeight: Int = preferredPreviewHeight()): Pair<String?, String?> {
         val formats = info.formats.orEmpty()
-        val video = formats.asSequence()
+        val allVideos = formats.asSequence()
             .filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true }
             .sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
-                .thenByDescending { it.tbr })
-            .firstOrNull()
+                .thenByDescending { it.tbr }).toList()
+        val eligible = if (maxHeight > 0) allVideos.filter { it.height <= maxHeight } else allVideos
+        val video = (eligible.ifEmpty { allVideos }).firstOrNull()
         if (video != null) {
             val hasAudio = !video.acodec.isNullOrBlank() && video.acodec?.contains("none", true) != true
             if (hasAudio) return video.url to null
@@ -656,7 +712,13 @@ class MaterialHomeFragment : Fragment() {
             if (!isAdded) return@previewFormats
             latestInfo = info
             previewExtractionInProgress = false
-            val streams = resolvePreviewStreams(info)
+            previewVideoFormats = info.formats.orEmpty().filter {
+                !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true &&
+                    (it.height > 0 || !it.vcodec.isNullOrBlank())
+            }.sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
+                .thenByDescending { it.tbr })
+            updatePreviewQualityLabel()
+            val streams = resolvePreviewStreams(info, preferredPreviewHeight())
             previewStreamUrl = streams.first
             previewAudioUrl = streams.second
             previewHeaders = emptyMap()
@@ -724,6 +786,8 @@ class MaterialHomeFragment : Fragment() {
         playerController = null
         playerView = null
         playerCardView = null
+        previewQualityButton = null
+        previewVideoFormats = emptyList()
         sourceUrlView = null
         previewHeaders = emptyMap()
         previewImage = null
