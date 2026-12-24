@@ -16,6 +16,7 @@ import java.io.FileOutputStream
 import java.util.concurrent.TimeUnit
 
 data class UpdateInfo(
+    val currentVersion: String,
     val latestVersion: String,
     val changelog: String,
     val apkDownloadUrl: String
@@ -73,6 +74,7 @@ class AutoUpdater(
                         isNewerVersion(version, currentVersion)
                     ) {
                         UpdateInfo(
+                            currentVersion,
                             version,
                             json.optString("body").ifBlank { "تحسينات وإصلاحات" },
                             downloadUrl
