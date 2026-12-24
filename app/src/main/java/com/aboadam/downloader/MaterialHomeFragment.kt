@@ -54,6 +54,7 @@ class MaterialHomeFragment : Fragment() {
     private var hiddenCaptureRequestedFor=""
     private var hiddenCaptureFinishedFor=""
     private var pendingPreviewError: String? = null
+    private var capturedFallbackSheetShownFor = ""
     private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
 
     private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -86,11 +87,11 @@ class MaterialHomeFragment : Fragment() {
             previewStreamUrl=parsed.firstOrNull{it.type==1}?.url
             previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
             previewExtractionInProgress=false
-            pendingPreviewError=null
             stopShimmer()
             titleView?.text="فيديو من ${PlatformConfig.resolveProfile(url).name}"
             statusView?.text="تم التقاط ${parsed.size} مسار من مشغل الصفحة • اضغط أيقونة الفيديو أو الصوت لعرض الجودات"
             if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,previewAudioUrl)
+            showCapturedFallbackSheetIfNeeded()
         }else if(pendingPreviewError!=null){
             previewExtractionInProgress=false
             stopShimmer()
@@ -413,6 +414,16 @@ class MaterialHomeFragment : Fragment() {
         return fallback to null
     }
 
+    private fun showCapturedFallbackSheetIfNeeded() {
+        if(!isAdded || pendingPreviewError.isNullOrBlank() || capturedStreamOptions.isEmpty()) return
+        val url=currentUrl()
+        if(capturedFallbackSheetShownFor==url) return
+        capturedFallbackSheetShownFor=url
+        statusView?.text="المحرك الأساسي لم يتعرف على المصدر؛ دي المسارات اللي التقطها المتصفح. اختار الجودة المناسبة."
+        val tab=if(capturedStreamOptions.any{it.type==1}) 1 else 0
+        showCapturedDownloadOptions(tab)
+    }
+
     private fun showCapturedDownloadOptions(initialTab: Int) {
         val url=currentUrl()
         val profile=PlatformConfig.resolveProfile(url)
@@ -464,6 +475,7 @@ class MaterialHomeFragment : Fragment() {
             hiddenCaptureRequestedFor=url
             hiddenCaptureFinishedFor=""
             pendingPreviewError=null
+            capturedFallbackSheetShownFor=""
             capturedStreamOptions.clear()
             val capture=Intent(requireContext(),BrowserExtractorActivity::class.java)
                 .putExtra(BrowserExtractorActivity.EXTRA_START_URL,url)
@@ -518,7 +530,11 @@ class MaterialHomeFragment : Fragment() {
             if(hiddenCaptureFinishedFor!=url){
                 previewExtractionInProgress=true
                 statusView?.text="محرك الروابط لم يتعرف على المصدر؛ المتصفح المخفي ما زال يلتقط روابط التشغيل والجودات..."
-            }else if(capturedStreamOptions.isEmpty()){
+            }else if(capturedStreamOptions.isNotEmpty()){
+                previewExtractionInProgress=false
+                stopShimmer()
+                showCapturedFallbackSheetIfNeeded()
+            }else{
                 previewExtractionInProgress=false
                 stopShimmer()
                 statusView?.text="تعذر جلب المعاينة"
