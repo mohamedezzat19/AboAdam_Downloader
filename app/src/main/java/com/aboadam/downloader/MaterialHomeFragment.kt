@@ -365,7 +365,6 @@ class MaterialHomeFragment : Fragment() {
             setBackgroundColor(0xFF090D16.toInt())
         }
         playerView = player
-        playerCard.addView(player, ViewGroup.LayoutParams(-1, dp(210)))
         val qualityButton = com.google.android.material.button.MaterialButton(context).apply {
             text = "جودة المعاينة: تلقائي"
             textSize = 12f
@@ -374,12 +373,17 @@ class MaterialHomeFragment : Fragment() {
             setOnClickListener { showPreviewQualityPicker() }
         }
         previewQualityButton = qualityButton
-        playerCard.addView(qualityButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
-            topMargin = dp(4)
-            leftMargin = dp(8)
-            rightMargin = dp(8)
-            bottomMargin = dp(8)
-        })
+        val playerColumn = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(player, LinearLayout.LayoutParams(-1, dp(210)))
+            addView(qualityButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
+                topMargin = dp(4)
+                leftMargin = dp(8)
+                rightMargin = dp(8)
+                bottomMargin = dp(8)
+            })
+        }
+        playerCard.addView(playerColumn, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(playerCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(6)
             bottomMargin = dp(6)
