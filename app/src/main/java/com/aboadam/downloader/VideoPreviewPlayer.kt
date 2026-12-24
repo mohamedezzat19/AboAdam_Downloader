@@ -102,10 +102,11 @@ class VideoPreviewPlayer(
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(6, 5, 6, 5)
+            val density = context.resources.displayMetrics.density
+            setPadding((6 * density).toInt(), (5 * density).toInt(), (6 * density).toInt(), (5 * density).toInt())
             background = GradientDrawable().apply {
                 setColor(0xB8000000.toInt())
-                cornerRadius = 18f
+                cornerRadius = 18 * context.resources.displayMetrics.density
                 setStroke(1, 0x55FFFFFF.toInt())
             }
         }
@@ -117,10 +118,11 @@ class VideoPreviewPlayer(
                 scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
                 background = GradientDrawable().apply {
                     setColor(Color.TRANSPARENT)
-                    cornerRadius = 12f
+                    cornerRadius = 12 * context.resources.displayMetrics.density
                 }
                 setOnClickListener { click() }
-                layoutParams = LinearLayout.LayoutParams(42, 42)
+                val size = (42 * context.resources.displayMetrics.density).toInt()
+                layoutParams = LinearLayout.LayoutParams(size, size)
             }
         row.addView(action(android.R.drawable.ic_menu_manage, "إعدادات المشغل", onSettings))
         val muteButton = action(android.R.drawable.ic_lock_silent_mode_off, "كتم الصوت", {}) 
@@ -136,8 +138,8 @@ class VideoPreviewPlayer(
         row.addView(action(android.R.drawable.ic_menu_crop, "ملء الشاشة", ::toggleFullscreen))
         val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.TOP or Gravity.END).apply {
-            topMargin = 8
-            marginEnd = 8
+            topMargin = (8 * context.resources.displayMetrics.density).toInt()
+            marginEnd = (8 * context.resources.displayMetrics.density).toInt()
         }
         playerView.addView(row, lp)
         controls = row

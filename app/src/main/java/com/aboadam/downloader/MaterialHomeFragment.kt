@@ -51,6 +51,7 @@ class MaterialHomeFragment : Fragment() {
     private var previewHeaders: Map<String, String> = emptyMap()
     private var playerCardView: MaterialCardView? = null
     private var sourceUrlView: TextView? = null
+    private var autoShowFormatsOnNextExtraction = false
     private var previewExtractionInProgress = false
     private var pendingPlayback = false
     private var shimmerOverlay: View? = null
@@ -121,6 +122,10 @@ class MaterialHomeFragment : Fragment() {
             statusView?.text=if(previewStreamUrl!=null)
                 "المعاينة جاهزة من المتصفح • فيديو: $videoCount • صوت: $audioCount"
                 else "تم التقاط مسارات صوتية فقط • اضغط زر الموسيقى لعرض الخيارات"
+            if (autoShowFormatsOnNextExtraction && parsed.isNotEmpty()) {
+                autoShowFormatsOnNextExtraction = false
+                showCapturedDownloadOptions(1)
+            }
             if(pendingPlayback&&!previewStreamUrl.isNullOrBlank()) {
                 openPreviewPlayer(previewStreamUrl!!,null)
             } else if (previewStreamUrl.isNullOrBlank()) {
@@ -128,6 +133,7 @@ class MaterialHomeFragment : Fragment() {
             }
         }else{
             previewExtractionInProgress=false
+            autoShowFormatsOnNextExtraction = false
             stopShimmer()
             titleView?.text="تعذر العثور على مسار وسائط"
             titleView?.visibility=View.VISIBLE
@@ -182,6 +188,7 @@ class MaterialHomeFragment : Fragment() {
             background = null
             val shared = activity.intent?.getStringExtra(android.content.Intent.EXTRA_TEXT)
             if (!shared.isNullOrBlank()) setText(shared.trim())
+            autoShowFormatsOnNextExtraction = !shared.isNullOrBlank()
         }
         urlInput = input
         val urlRow = LinearLayout(context).apply {
@@ -790,7 +797,10 @@ class MaterialHomeFragment : Fragment() {
             // Playback starts only after the user taps the preview card, never during extraction.
             playerView?.visibility = View.GONE
             if (pendingPlayback && previewStreamUrl != null) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
-            if (showSheet) showDownloadOptions(info, 1, url)
+            if (showSheet || autoShowFormatsOnNextExtraction) {
+                autoShowFormatsOnNextExtraction = false
+                showDownloadOptions(info, 1, url)
+            }
         }, onError = { message ->
             pendingPreviewError=message
             // Preserve pendingPlayback until the browser fallback returns.
