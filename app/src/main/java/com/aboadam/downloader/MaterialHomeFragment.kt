@@ -92,19 +92,29 @@ class MaterialHomeFragment : Fragment() {
         capturedStreamOptions.addAll(parsed)
         DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_RESULT profile=${PlatformConfig.resolveProfile(url).name} items=${parsed.size}")
         if(parsed.isNotEmpty()){
-            previewStreamUrl=parsed.firstOrNull{it.type==1}?.url
-            previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
-            previewHeaders=(parsed.firstOrNull{it.type==1}?.headers ?: emptyMap()) +
-                (parsed.firstOrNull{it.type==2}?.headers ?: emptyMap())
+            val capturedVideo = parsed.filter { it.type == 1 }.sortedWith(
+                compareBy<CapturedStreamOption> {
+                    val path = runCatching { android.net.Uri.parse(it.url).lastPathSegment.orEmpty().lowercase() }.getOrDefault("")
+                    when {
+                        path.endsWith(".mp4") -> 0
+                        path.endsWith(".m3u8") -> 1
+                        path.endsWith(".mpd") -> 2
+                        else -> 3
+                    }
+                }.thenBy { it.label.length }
+            ).firstOrNull()
+            previewStreamUrl = capturedVideo?.url
+            // Direct captured MP4/HLS is played as one source; never merge unrelated audio candidates.
+            previewAudioUrl = null
+            previewHeaders = capturedVideo?.headers ?: emptyMap()
             previewExtractionInProgress=false
             stopShimmer()
-            titleView?.text=capturedPageTitle.takeIf { it.isNotBlank() && !it.contains("(@") }
-                ?: "فيديو من ${PlatformConfig.resolveProfile(url).name}"
+            titleView?.text = cleanPreviewTitle(capturedPageTitle, url)
+            titleView?.visibility = View.VISIBLE
             statusView?.text=if(previewStreamUrl!=null)
                 "المعاينة جاهزة من المتصفح • تم التقاط ${parsed.size} مسار"
                 else "تم التقاط مسارات صوتية • اختر زر الموسيقى لعرض الجودات"
-            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,previewAudioUrl)
-            showCapturedFallbackSheetIfNeeded()
+            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,null)
         }else if(pendingPreviewError!=null){
             previewExtractionInProgress=false
             stopShimmer()
@@ -179,7 +189,8 @@ class MaterialHomeFragment : Fragment() {
                 capturedStreamOptions.clear()
                 hiddenCaptureRequestedFor=""
                 pendingPlayback = false
-                titleView?.text = "ستظهر صورة وعنوان الفيديو هنا"
+                titleView?.text = ""
+                titleView?.visibility = View.GONE
                 statusView?.text = "الصق رابط فيديو لعرض المعاينة والجودات"
                 previewImage?.setImageDrawable(null)
                 playerView?.visibility = View.GONE
@@ -213,16 +224,31 @@ class MaterialHomeFragment : Fragment() {
         statusView = status
         root.addView(status)
 
-        val previewCard = card(context).apply { isClickable = true; isFocusable = true }
+        val previewCard = card(context).apply {
+            radius = dp(22).toFloat()
+            cardElevation = 0f
+            strokeWidth = dp(1)
+            strokeColor = 0x66445470
+            setCardBackgroundColor(0xFF20283A.toInt())
+            isClickable = false
+            isFocusable = false
+        }
         previewCardView = previewCard
-        val previewFrame = FrameLayout(context)
+        val previewFrame = FrameLayout(context).apply {
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xFF1F232E.toInt())
+                cornerRadius = dp(20).toFloat()
+            }
+            clipToOutline = true
+        }
         val thumb = ImageView(context).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             contentDescription = "صورة معاينة الفيديو"
-            setBackgroundColor(0xFF263A5E.toInt())
+            setBackgroundColor(0xFF1F232E.toInt())
         }
         previewImage = thumb
         previewFrame.addView(thumb, FrameLayout.LayoutParams(-1, -1))
+
         val shimmer = View(context).apply {
             background = ContextCompat.getDrawable(context, R.drawable.bg_shimmer_card)
             visibility = View.GONE
@@ -232,75 +258,73 @@ class MaterialHomeFragment : Fragment() {
         shimmerOverlay = shimmer
         previewFrame.addView(shimmer, FrameLayout.LayoutParams(-1, -1))
 
-        val title = text(context, "ستظهر صورة وعنوان الفيديو هنا", 14f, true).apply {
-            maxLines = 1
+        val title = text(context, "", 15f, true).apply {
+            maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
-            gravity = Gravity.END or Gravity.CENTER_VERTICAL
-            textAlignment = View.TEXT_ALIGNMENT_VIEW_END
-            layoutDirection = View.LAYOUT_DIRECTION_RTL
+            gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             includeFontPadding = false
-            setPadding(dp(12), dp(10), dp(14), dp(10))
-            setBackground(android.graphics.drawable.GradientDrawable(
-                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(0xD90B132B.toInt(), 0x000B132B)
-            ))
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setBackground(android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xB8000000.toInt())
+                cornerRadius = dp(11).toFloat()
+                setStroke(dp(1), 0x55FFFFFF)
+            })
+            visibility = View.GONE
         }
         titleView = title
-        previewFrame.addView(title, FrameLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        previewFrame.addView(title, FrameLayout.LayoutParams(
+            -1, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        ).apply { setMargins(dp(10), dp(9), dp(10), 0) })
 
-        val qualityButtons = LinearLayout(context).apply {
+        // Match Share: outlined 42dp icons in a transparent lower-left action row.
+        val mediaActions = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL or Gravity.END
+            gravity = Gravity.CENTER_VERTICAL or Gravity.START
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        val videoButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = ""
-            textSize = 12f
-            minWidth = dp(0)
-            minimumWidth = dp(0)
-            icon = ContextCompat.getDrawable(context, R.drawable.ic_video_camera)
-            iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            iconPadding = dp(0)
-            iconSize = dp(24)
-            insetTop = 0
-            insetBottom = 0
-            setTextColor(android.graphics.Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
-            cornerRadius = dp(13)
+        val videoButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_share_video)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(9), dp(9), dp(9), dp(9))
             contentDescription = "جودات الفيديو"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xDD19263F.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0xFF41577D.toInt())
+            }
+            isClickable = true
+            isFocusable = true
         }
-        val audioButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = ""
-            textSize = 12f
-            minWidth = dp(0)
-            minimumWidth = dp(0)
-            icon = ContextCompat.getDrawable(context, R.drawable.ic_music_note)
-            iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            iconPadding = dp(0)
-            iconSize = dp(30)
-            insetTop = 0
-            insetBottom = 0
-            setTextColor(android.graphics.Color.WHITE)
-            backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
-            cornerRadius = dp(12)
-            contentDescription = "جودات الصوت والموسيقى"
+        mediaActions.addView(videoButton, LinearLayout.LayoutParams(dp(42), dp(42)))
+        val audioButton = ImageView(context).apply {
+            setImageResource(R.drawable.ic_share_music)
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            contentDescription = "جودات الصوت"
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(0xDD19263F.toInt())
+                cornerRadius = dp(13).toFloat()
+                setStroke(dp(1), 0xFF41577D.toInt())
+            }
+            isClickable = true
+            isFocusable = true
         }
-        qualityButtons.addView(videoButton, LinearLayout.LayoutParams(dp(42), dp(42)))
-        qualityButtons.addView(audioButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
+        mediaActions.addView(audioButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply {
             marginStart = dp(8)
         })
-        previewFrame.addView(qualityButtons, FrameLayout.LayoutParams(
+        previewFrame.addView(mediaActions, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.START
-        ).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
-        previewCard.addView(previewFrame)
+        ).apply { setMargins(dp(10), 0, 0, dp(10)) })
+
+        val previewWidthPx = resources.displayMetrics.widthPixels - dp(36)
+        val previewHeight = minOf(dp(190), maxOf(dp(136), previewWidthPx * 9 / 16))
+        previewCard.addView(previewFrame, ViewGroup.LayoutParams(-1, previewHeight))
         root.addView(previewCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
             topMargin = dp(4)
             bottomMargin = dp(8)
         })
-        previewCard.post {
-            val lp = previewCard.layoutParams
-            if (previewCard.width > 0) { lp.height = (previewCard.width * 9f / 16f).toInt(); previewCard.layoutParams = lp }
-        }
 
         val playerCard = card(context).apply {
             radius = dp(20).toFloat()
@@ -363,7 +387,7 @@ class MaterialHomeFragment : Fragment() {
         sourceUrlView = source
         root.addView(source, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
-        previewCard.setOnClickListener {
+        previewFrame.setOnClickListener {
             val stream = previewStreamUrl
             if (!stream.isNullOrBlank()) {
                 openPreviewPlayer(stream, previewAudioUrl)
@@ -493,14 +517,16 @@ class MaterialHomeFragment : Fragment() {
         return fallback to null
     }
 
-    private fun showCapturedFallbackSheetIfNeeded() {
-        if(!isAdded || pendingPreviewError.isNullOrBlank() || capturedStreamOptions.isEmpty()) return
-        val url=currentUrl()
-        if(capturedFallbackSheetShownFor==url) return
-        capturedFallbackSheetShownFor=url
-        statusView?.text="المحرك الأساسي لم يتعرف على المصدر؛ دي المسارات اللي التقطها المتصفح. اختار الجودة المناسبة."
-        val tab=if(capturedStreamOptions.any{it.type==1}) 1 else 0
-        showCapturedDownloadOptions(tab)
+    private fun cleanPreviewTitle(raw: String, sourceUrl: String): String {
+        val cleaned = raw
+            .replace(Regex("\\s*\\(@[^)]*\\)"), "")
+            .replace(Regex("\\s*موجود على\\s*Threads\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*on Threads\\s*", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s*[|•-]\\s*Threads\\s*$", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        if (cleaned.isNotBlank() && !cleaned.contains("@")) return cleaned
+        return "فيديو من ${PlatformConfig.resolveProfile(sourceUrl).name}"
     }
 
     private fun showCapturedDownloadOptions(initialTab: Int) {
@@ -508,7 +534,7 @@ class MaterialHomeFragment : Fragment() {
         val profile=PlatformConfig.resolveProfile(url)
         com.aboadam.downloader.ui.DownloadOptionsBottomSheet.show(
             requireContext(),
-            capturedPageTitle.ifBlank { "فيديو من ${profile.name}" },
+            cleanPreviewTitle(capturedPageTitle, url),
             "",
             "/Download/AboAdamDownloader",
             emptyList(),
@@ -517,7 +543,7 @@ class MaterialHomeFragment : Fragment() {
             url,
             capturedStreamOptions.toList()
         ) { selectedUrl, format, mode, options ->
-            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, capturedPageTitle)
+            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, cleanPreviewTitle(capturedPageTitle, url))
         }
     }
 
@@ -574,6 +600,7 @@ class MaterialHomeFragment : Fragment() {
         previewAudioUrl = null
         previewExtractionInProgress = true
         titleView?.text = "جاري استخراج عنوان وصورة الفيديو..."
+        titleView?.visibility = View.VISIBLE
         statusView?.text = "جاري جلب بيانات الفيديو والصيغ"
         startShimmer()
         previewCardView?.visibility = View.VISIBLE
@@ -591,7 +618,8 @@ class MaterialHomeFragment : Fragment() {
             previewAudioUrl = streams.second
             previewHeaders = emptyMap()
             capturedPageTitle = info.title.orEmpty()
-            titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
+            titleView?.text = cleanPreviewTitle(info.title.orEmpty(), url)
+            titleView?.visibility = View.VISIBLE
             statusView?.text = if (previewStreamUrl != null) "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل" else "تم استخراج البيانات، لكن المصدر لم يوفر رابط معاينة مباشر."
             val imageUrl = info.thumbnail
             if (!imageUrl.isNullOrBlank()) {
@@ -618,11 +646,10 @@ class MaterialHomeFragment : Fragment() {
                 previewAudioUrl=capturedStreamOptions.firstOrNull{it.type==2}?.url
                 previewHeaders=(capturedStreamOptions.firstOrNull{it.type==1}?.headers ?: emptyMap()) +
                     (capturedStreamOptions.firstOrNull{it.type==2}?.headers ?: emptyMap())
-                titleView?.text=capturedPageTitle.takeIf { it.isNotBlank() && !it.contains("(@") }
-                    ?: "فيديو من ${PlatformConfig.resolveProfile(url).name}"
+                titleView?.text = cleanPreviewTitle(capturedPageTitle, url)
+                titleView?.visibility = View.VISIBLE
                 statusView?.text="المحرك الأساسي لم يتعرف على الرابط، لكن تم تجهيز المعاينة من المسار المباشر."
                 if(pendingPlayback && !previewStreamUrl.isNullOrBlank()) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
-                showCapturedFallbackSheetIfNeeded()
             }else{
                 previewExtractionInProgress=false
                 stopShimmer()

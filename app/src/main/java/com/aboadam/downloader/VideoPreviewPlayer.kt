@@ -2,19 +2,20 @@ package com.aboadam.downloader
 
 import android.content.Context
 import android.net.Uri
+import android.webkit.WebSettings
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
-import okhttp3.OkHttpClient
-import java.util.concurrent.TimeUnit
 
 @OptIn(UnstableApi::class)
 class VideoPreviewPlayer(
@@ -31,47 +32,45 @@ class VideoPreviewPlayer(
         headers: Map<String, String> = emptyMap()
     ) {
         release()
-        val requestHeaders = buildMap {
-            put("User-Agent", DEFAULT_USER_AGENT)
-            putAll(headers)
-        }
-        val client = OkHttpClient.Builder()
-            .connectTimeout(25, TimeUnit.SECONDS)
-            .readTimeout(60, TimeUnit.SECONDS)
-            .followRedirects(true)
-            .followSslRedirects(true)
-            .build()
-        val dataSourceFactory = OkHttpDataSource.Factory(client)
-            .setDefaultRequestProperties(requestHeaders)
-        val mediaSourceFactory = DefaultMediaSourceFactory(dataSourceFactory)
+        val userAgent = headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value
+            ?.takeIf { it.isNotBlank() } ?: WebSettings.getDefaultUserAgent(appContext)
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setUserAgent(userAgent)
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(7000)
+            .setReadTimeoutMs(15000)
+            .setDefaultRequestProperties(headers)
+        val dataFactory = DefaultDataSource.Factory(appContext, httpFactory)
+        val mediaFactory = DefaultMediaSourceFactory(dataFactory)
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(12_000, 60_000, 1_500, 5_000)
+            .setBufferDurationsMs(2500, 15000, 700, 1800)
             .build()
         val player = ExoPlayer.Builder(appContext)
             .setLoadControl(loadControl)
-            .setMediaSourceFactory(mediaSourceFactory)
+            .setMediaSourceFactory(mediaFactory)
             .build()
         exoPlayer = player
         playerView.player = player
         playerView.useController = true
-        playerView.setControllerShowTimeoutMs(5000)
+        playerView.setControllerShowTimeoutMs(4500)
         playerView.setControllerHideOnTouch(true)
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
         playerView.setKeepContentOnPlayerReset(true)
 
-        val videoSource = mediaSourceFactory.createMediaSource(
-            MediaItem.fromUri(Uri.parse(videoUrl))
-        )
+        val videoSource = mediaFactory.createMediaSource(buildMediaItem(videoUrl, false))
         val finalSource = if (!audioUrl.isNullOrBlank() && audioUrl != videoUrl) {
-            val audioSource = mediaSourceFactory.createMediaSource(
-                MediaItem.fromUri(Uri.parse(audioUrl))
+            MergingMediaSource(
+                videoSource,
+                mediaFactory.createMediaSource(buildMediaItem(audioUrl, true))
             )
-            MergingMediaSource(videoSource, audioSource)
         } else videoSource
 
         player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) playerView.showController()
+            }
             override fun onPlayerError(error: PlaybackException) {
-                onError("فشل تشغيل المعاينة: ${error.localizedMessage ?: "رابط غير مدعوم"}")
+                onError("فشل تشغيل المعاينة: ${error.errorCodeName} • ${error.localizedMessage ?: "رابط غير مدعوم"}")
             }
         })
         player.setMediaSource(finalSource)
@@ -79,18 +78,31 @@ class VideoPreviewPlayer(
         player.playWhenReady = true
     }
 
-    fun pause() {
-        exoPlayer?.pause()
+    private fun buildMediaItem(rawUrl: String, audio: Boolean): MediaItem {
+        val uri = Uri.parse(rawUrl)
+        val path = uri.lastPathSegment.orEmpty().lowercase()
+        val mime = when {
+            path.endsWith(".m3u8") || rawUrl.contains("manifest/hls", true) -> MimeTypes.APPLICATION_M3U8
+            path.endsWith(".mpd") || rawUrl.contains("manifest/dash", true) -> MimeTypes.APPLICATION_MPD
+            path.endsWith(".mp4") || path.endsWith(".m4v") ->
+                if (audio) MimeTypes.AUDIO_MP4 else MimeTypes.VIDEO_MP4
+            path.endsWith(".webm") ->
+                if (audio) MimeTypes.AUDIO_WEBM else MimeTypes.VIDEO_WEBM
+            path.endsWith(".m4a") -> MimeTypes.AUDIO_MP4
+            path.endsWith(".mp3") -> MimeTypes.AUDIO_MPEG
+            path.endsWith(".aac") -> MimeTypes.AUDIO_AAC
+            else -> null
+        }
+        val builder = MediaItem.Builder().setUri(uri)
+        if (mime != null) builder.setMimeType(mime)
+        return builder.build()
     }
+
+    fun pause() { exoPlayer?.pause() }
 
     fun release() {
         exoPlayer?.release()
         exoPlayer = null
         playerView.player = null
-    }
-
-    companion object {
-        private const val DEFAULT_USER_AGENT =
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
     }
 }
