@@ -256,7 +256,10 @@ class MaterialHomeFragment : Fragment() {
             minimumWidth = dp(0)
             icon = ContextCompat.getDrawable(context, R.drawable.ic_music_note)
             iconTint = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-            iconPadding = dp(5)
+            iconPadding = dp(0)
+            iconSize = dp(30)
+            insetTop = 0
+            insetBottom = 0
             setTextColor(android.graphics.Color.WHITE)
             backgroundTintList = android.content.res.ColorStateList.valueOf(0xCC2B3345.toInt())
             cornerRadius = dp(12)
@@ -279,7 +282,11 @@ class MaterialHomeFragment : Fragment() {
         val player = PlayerView(context).apply {
             layoutParams = LinearLayout.LayoutParams(-1, dp(174))
             useController = true
-            setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
+            setControllerShowTimeoutMs(2600)
+            setControllerHideOnTouch(true)
+            setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
+            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            setKeepContentOnPlayerReset(true)
             visibility = View.GONE
             setBackgroundColor(0xFF090D16.toInt())
         }
@@ -551,6 +558,7 @@ class MaterialHomeFragment : Fragment() {
 
     override fun onDestroyView() {
         pendingPreview?.let(handler::removeCallbacks)
+        pendingPreview = null
         shimmerAnimator?.cancel()
         shimmerAnimator = null
         playerController?.release()

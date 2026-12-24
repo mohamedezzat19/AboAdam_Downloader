@@ -23,6 +23,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         val url = inputData.getString(KEY_URL) ?: return Result.failure()
         val mode = inputData.getString(KEY_MODE) ?: "video"
         val formatId = inputData.getString(KEY_FORMAT)
+        val requestedTitle = inputData.getString(KEY_TITLE)
         val extraOptions: Array<String> = inputData.getStringArray(KEY_EXTRA_OPTIONS)?.map { it.toString() }?.toTypedArray() ?: emptyArray()
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
         DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
@@ -55,6 +56,13 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         }
     }
 
+    private fun sanitizeFileName(value: String): String = value
+        .filter { it.code >= 32 && it.code !in intArrayOf(47, 92, 58, 42, 63, 34, 60, 62, 124) }
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(90)
+        .ifBlank { "AboAdam Video" }
+
     private fun progressText(p: DownloadProgress): String = buildString {
         append("جاري التحميل (${p.percent}%)")
         p.fragment?.let { append(" • مقطع $it") }
@@ -86,10 +94,11 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         DownloadDiagnostics.write(context, "GET_INFO begin")
         val infoRequest = YoutubeDLRequest(url).apply { applyAccessOptions(this) }
         val info = youtubeDL.getInfo(infoRequest)
-        DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} formats=${info.formats?.size ?: 0}")
+        val outputTitle = sanitizeFileName(requestedTitle?.takeIf { it.isNotBlank() } ?: info.title.orEmpty())
+        DownloadDiagnostics.write(context, "GET_INFO SUCCESS title=${info.title} id=${info.id} formats=${info.formats?.size ?: 0} outputTitle=$outputTitle")
 
         val request = YoutubeDLRequest(url).apply {
-            addOption("-o", File(outDir, "%(title).80s.%(ext)s").absolutePath)
+            addOption("-o", File(outDir, "$outputTitle.%(ext)s").absolutePath)
             applyAccessOptions(this, download = true)
             if (mode == "mp3") {
                 addOption("-x"); addOption("--audio-format", "mp3"); addOption("--audio-quality", "0")
@@ -224,6 +233,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         const val KEY_URL = "url"
         const val KEY_MODE = "mode"
         const val KEY_FORMAT = "format"
+        const val KEY_TITLE = "download_title"
         const val KEY_EXTRA_OPTIONS = "extra_options"
         const val KEY_RESULT_URI = "result_uri"
         const val KEY_RESULT_NAME = "result_name"

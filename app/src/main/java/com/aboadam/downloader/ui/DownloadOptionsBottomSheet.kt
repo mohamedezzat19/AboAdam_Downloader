@@ -6,7 +6,7 @@ import android.view.LayoutInflater
 import android.view.ViewGroup
 import android.widget.EditText
 import android.widget.TextView
-import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.GridLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import com.aboadam.downloader.R
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -42,7 +42,6 @@ object DownloadOptionsBottomSheet {
         dialog.setContentView(content)
         content.findViewById<TextView>(R.id.tvMediaTitle).text = title.ifBlank { "عنوان غير متاح" }
         content.findViewById<TextView>(R.id.tvUploader).text = uploader.ifBlank { "غير معروف" }
-        content.findViewById<TextView>(R.id.tvOutputPath).text = outputPath
 
         val tabs = content.findViewById<TabLayout>(R.id.tabModes)
         val list = content.findViewById<RecyclerView>(R.id.rvFormats)
@@ -54,7 +53,8 @@ object DownloadOptionsBottomSheet {
         val audio = content.findViewById<Chip>(R.id.chipAudio)
         val sponsor = content.findViewById<Chip>(R.id.chipSponsorBlock)
         val trim = content.findViewById<Chip>(R.id.chipTrim)
-        list.layoutManager = LinearLayoutManager(context)
+        list.layoutManager = GridLayoutManager(context, 2)
+        list.setHasFixedSize(false)
 
         fun sizeText(f: VideoFormat): String {
             val bytes = if (f.fileSize > 0) f.fileSize else f.fileSizeApproximate

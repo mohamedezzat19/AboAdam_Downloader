@@ -51,6 +51,7 @@ class MainActivity : AppCompatActivity() {
     private var pendingMode = MODE_VIDEO
     private var pendingFormat: String? = null
     private var pendingExtraOptions: Array<String> = emptyArray()
+    private var pendingDownloadTitle: String? = null
     private var pendingUpdateInfo: UpdateInfo? = null
     private val executor = Executors.newSingleThreadExecutor()
 
@@ -62,9 +63,10 @@ class MainActivity : AppCompatActivity() {
 
     private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         if (!granted) Toast.makeText(this, "قد لا يظهر إشعار تقدم التحميل.", Toast.LENGTH_LONG).show()
-        pendingUrl?.let { enqueueDownload(it, pendingMode, pendingFormat, pendingExtraOptions) }
+        pendingUrl?.let { enqueueDownload(it, pendingMode, pendingFormat, pendingExtraOptions, pendingDownloadTitle) }
         pendingUrl = null
         pendingExtraOptions = emptyArray()
+        pendingDownloadTitle = null
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,6 +77,7 @@ class MainActivity : AppCompatActivity() {
         findViewById<TextView>(R.id.tvAboAdam).text = "أبو آدم"
         pager = findViewById(R.id.viewPager)
         pager.adapter = TabsAdapter(this)
+        pager.offscreenPageLimit = 2
         val nav = findViewById<BottomNavigationView>(R.id.bottomNavigation)
         nav.menu.add(0, TAB_HOME, 0, "الرئيسية").setIcon(android.R.drawable.ic_menu_view)
         nav.menu.add(0, TAB_DOWNLOADS, 1, "التحميلات").setIcon(android.R.drawable.stat_sys_download_done)
@@ -239,21 +242,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun startDownload(url: String, mode: String, format: String? = null, extraOptions: Array<String> = emptyArray()) {
+    fun startDownload(url: String, mode: String, format: String? = null, extraOptions: Array<String> = emptyArray(), downloadTitle: String? = null) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             pendingUrl = url
             pendingMode = mode
             pendingFormat = format
             pendingExtraOptions = extraOptions
+            pendingDownloadTitle = downloadTitle
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else enqueueDownload(url, mode, format, extraOptions)
+        } else enqueueDownload(url, mode, format, extraOptions, downloadTitle)
     }
 
-    private fun enqueueDownload(url: String, mode: String, format: String?, extraOptions: Array<String> = emptyArray()) {
+    private fun enqueueDownload(url: String, mode: String, format: String?, extraOptions: Array<String> = emptyArray(), downloadTitle: String? = null) {
         val request = OneTimeWorkRequestBuilder<DownloadWorker>()
             .setInputData(Data.Builder().putString(DownloadWorker.KEY_URL, url)
                                 .putString(DownloadWorker.KEY_MODE, mode).putString(DownloadWorker.KEY_FORMAT, format)
+                .putString(DownloadWorker.KEY_TITLE, downloadTitle)
                 .putStringArray(DownloadWorker.KEY_EXTRA_OPTIONS, extraOptions.map { it as String? }.toTypedArray()).build())
             .addTag(DownloadWorker.TAG_DOWNLOAD)
             .build()
