@@ -29,7 +29,7 @@ import java.util.concurrent.Executors
 
 /** Cast-style browser capture. Does not bypass DRM or login/access controls. */
 class BrowserExtractorActivity : Activity() {
-    private data class MediaItem(val url:String,val title:String,val label:String,val type:Int,val format:String,val headers:Map<String,String>)
+    private data class MediaItem(val url:String,var title:String,val label:String,val type:Int,val format:String,val headers:Map<String,String>)
     private val executor=Executors.newFixedThreadPool(3)
     private val items=mutableListOf<MediaItem>()
     private val lock=Any()
@@ -127,9 +127,11 @@ class BrowserExtractorActivity : Activity() {
         val title=value.trim()
         if(title.isBlank()||title.equals("فيديو من المتصفح",true))return false
         if(title.length<3||title.length>180)return false
-        val normalized=title.lowercase(Locale.ROOT)
-        if(normalized in setOf("tiktok","home | tiktok","for you | tiktok","threads","instagram","facebook"))return false
+        val normalized=title.lowercase(Locale.ROOT).replace(Regex("\\s+")," ").trim()
+        if(normalized in setOf("tiktok","tiktok - make your day","home | tiktok","for you | tiktok","threads","instagram","facebook","فيديو من المتصفح"))return false
+        if(normalized.startsWith("tiktok -")||normalized.startsWith("watch ")&&normalized.endsWith(" on tiktok"))return false
         if(normalized.startsWith("http://")||normalized.startsWith("https://"))return false
+        if(normalized.matches(Regex("[a-z0-9_-]{24,}")))return false
         return true
     }
     private fun isHttp(u:String)=u.startsWith("http://",true)||u.startsWith("https://",true)
@@ -222,7 +224,12 @@ class BrowserExtractorActivity : Activity() {
         val item=MediaItem(u,title.ifBlank{"فيديو من المتصفح"},label,type,format,LinkedHashMap(h))
         runOnUiThread{
             synchronized(lock){
-                if(items.any{it.url==item.url&&it.type==item.type&&it.format==item.format}||items.size>=40)return@synchronized
+                val existing=items.firstOrNull{it.url==item.url&&it.type==item.type&&it.format==item.format}
+                if(existing!=null){
+                    if(isUsefulPageTitle(item.title)&&(!isUsefulPageTitle(existing.title)||existing.title=="فيديو من المتصفح"))existing.title=item.title
+                    return@synchronized
+                }
+                if(items.size>=40)return@synchronized
                 items.add(item);if(selected==null&&type==1)selected=item
                 if(hiddenCapture){scheduleHiddenFinish();status.text="تم التقاط مسار وسائط";return@synchronized}
                 results.addView(Button(this).apply{
@@ -274,7 +281,18 @@ class BrowserExtractorActivity : Activity() {
             (function(){
               if(window.__aboAdamCaptureInstalled)return;window.__aboAdamCaptureInstalled=true;
               function scan(){try{
-                var v=document.querySelector('video');var title=(document.querySelector('meta[property="og:title"]')||{}).content||document.title||'';
+                var v=document.querySelector('video');
+                function useful(t){t=(t||'').trim();return t.length>=3&&t.length<=180&&!/^TikTok(\\s*[-|:]|$)/i.test(t)&&!/^https?:\\/\\//i.test(t)&&!/^[a-z0-9_-]{24,}$/i.test(t);}
+                function findDesc(root){var stack=[root],seen=0;while(stack.length&&seen++<12000){var x=stack.pop();if(!x||typeof x!=='object')continue;if(x.itemStruct&&typeof x.itemStruct.desc==='string'&&useful(x.itemStruct.desc))return x.itemStruct.desc;if(typeof x.desc==='string'&&useful(x.desc)&&x.video)return x.desc;for(var k in x){if(x[k]&&typeof x[k]==='object')stack.push(x[k]);}}return '';}
+                var title='';
+                var meta=document.querySelector('meta[property="og:title"]');
+                var twitter=document.querySelector('meta[name="twitter:title"]');
+                if(meta&&useful(meta.content))title=meta.content;
+                if(!title&&twitter&&useful(twitter.content))title=twitter.content;
+                if(!title){var h=document.querySelector('[data-e2e="browse-video-desc"],[data-e2e="video-desc"],h1');if(h&&useful(h.innerText))title=h.innerText;}
+                if(!title){var state=document.querySelector('script#__UNIVERSAL_DATA_FOR_REHYDRATION__');if(state){try{title=findDesc(JSON.parse(state.textContent||'{}'));}catch(e){}}}
+                if(!title){var sigi=document.querySelector('script#SIGI_STATE');if(sigi){try{title=findDesc(JSON.parse(sigi.textContent||'{}'));}catch(e){}}}
+                if(!title&&useful(document.title))title=document.title;
                 var thumbnail=(document.querySelector('meta[property="og:image"]')||document.querySelector('meta[name="twitter:image"]')||{}).content||'';
                 var resources=performance.getEntriesByType('resource').map(function(x){return x.name;})
                   .filter(function(u){return /\\.(mp4|m4v|m3u8|mpd|webm|mov|m4a|mp3|aac)([?#]|$)|videoplayback|mime_type=(video|audio)/i.test(u);}).slice(-60);
