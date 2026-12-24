@@ -73,15 +73,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         handleUpdateInstallIntent(intent)
-        findViewById<TextView>(R.id.tvBrandTitle).text = "Downloader"
-        findViewById<TextView>(R.id.tvAboAdam).text = "أبو آدم"
+        findViewById<TextView>(R.id.tvBrandTitle).text = formatBrandTitle(this)
+        findViewById<TextView>(R.id.tvAboAdam).visibility = View.GONE
         pager = findViewById(R.id.viewPager)
         pager.adapter = TabsAdapter(this)
         pager.offscreenPageLimit = 2
         val nav = findViewById<BottomNavigationView>(R.id.bottomNavigation)
-        nav.menu.add(0, TAB_HOME, 0, "الرئيسية").setIcon(android.R.drawable.ic_menu_view)
-        nav.menu.add(0, TAB_DOWNLOADS, 1, "التحميلات").setIcon(android.R.drawable.stat_sys_download_done)
-        nav.menu.add(0, TAB_SETTINGS, 2, "الإعدادات").setIcon(android.R.drawable.ic_menu_preferences)
+        nav.menu.add(0, TAB_HOME, 0, "الرئيسية").setIcon(R.drawable.ic_nav_home)
+        nav.menu.add(0, TAB_DOWNLOADS, 1, "التحميلات").setIcon(R.drawable.ic_nav_downloads)
+        nav.menu.add(0, TAB_SETTINGS, 2, "الإعدادات").setIcon(R.drawable.ic_nav_settings)
         nav.setOnItemSelectedListener { item ->
             pager.currentItem = when (item.itemId) {
                 TAB_DOWNLOADS -> 1
@@ -97,6 +97,7 @@ class MainActivity : AppCompatActivity() {
         })
         nav.selectedItemId = TAB_HOME
         autoUpdateEngineIfDue()
+        checkForAppUpdate(showUpToDate = false)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,14 +155,39 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    fun requestAppUpdate(update: UpdateInfo) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            pendingUpdateInfo = update
-            updateNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        } else {
-            enqueueAppUpdate(update)
+    private var appUpdateCheckRunning = false
+    private var appUpdateDialogVersion: String? = null
+
+    fun checkForAppUpdate(showUpToDate: Boolean = false) {
+        if (appUpdateCheckRunning || isFinishing || isDestroyed) return
+        appUpdateCheckRunning = true
+        lifecycleScope.launch {
+            val current = packageManager.getPackageInfo(packageName, 0).versionName ?: "0"
+            val update = AutoUpdater(this@MainActivity).checkForUpdates(current)
+            appUpdateCheckRunning = false
+            if (isFinishing || isDestroyed) return@launch
+            if (update != null) requestAppUpdate(update)
+            else if (showUpToDate) AlertDialog.Builder(this@MainActivity)
+                .setTitle("البحث عن تحديثات")
+                .setMessage("الإصدار الحالي: $current\\nلا يوجد إصدار أحدث متاح حاليًا.")
+                .setPositiveButton("حسنًا", null).show()
         }
+    }
+
+    fun requestAppUpdate(update: UpdateInfo) {
+        if (appUpdateDialogVersion == update.latestVersion || isFinishing || isDestroyed) return
+        appUpdateDialogVersion = update.latestVersion
+        AlertDialog.Builder(this)
+            .setTitle("يتوفر تحديث جديد")
+            .setMessage("الإصدار الحالي: ${update.currentVersion}\\nالإصدار الجديد: ${update.latestVersion}\\n\\n${update.changelog.take(700)}\\n\\nهل تريد تنزيل التحديث الآن؟")
+            .setPositiveButton("موافق") { _, _ ->
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                    pendingUpdateInfo = update
+                    updateNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else enqueueAppUpdate(update)
+            }
+            .setNegativeButton("لاحقًا", null).show()
     }
 
     private fun enqueueAppUpdate(update: UpdateInfo) {
@@ -596,30 +622,40 @@ class DownloadsFragment : Fragment() {
 class SettingsFragment : Fragment() {
     override fun onCreateView(inflater: android.view.LayoutInflater, container: ViewGroup?, state: Bundle?): View {
         val activity = requireActivity() as MainActivity
-        val root = page(requireContext(), "الإعدادات").apply {
-            setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        val context = requireContext()
+        val root = page(context, "الإعدادات").apply { setPadding(20, 12, 20, 16); setBackgroundColor(android.graphics.Color.TRANSPARENT) }
+        val prefs = context.getSharedPreferences("preview_quality", Context.MODE_PRIVATE)
+        val heights = intArrayOf(0, 360, 480, 720, 1080)
+        val labels = arrayOf("تلقائي", "360p", "480p", "720p", "1080p")
+        fun button(label: String, action: () -> Unit) = MaterialButton(context).apply {
+            text = label; isAllCaps = false; textSize = 13f
+            setTextColor(ContextCompat.getColor(context, R.color.brand_white))
+            setBackgroundColor(ContextCompat.getColor(context, R.color.surface_card))
+            setOnClickListener { action() }
         }
-        root.addView(TextView(requireContext()).apply {
-            text = "نسخة yt-dlp: ${EngineVersionHelper.get(requireContext())}\nالتحديث تلقائي عند فتح التطبيق (كل 12 ساعة عند توفر اتصال)."
-            textSize = 13f
-            setTextColor(ContextCompat.getColor(requireContext(), R.color.text_muted))
-            setPadding(4, 8, 4, 16)
-        })
-        root.addView(MaterialButton(requireContext()).apply { text = "Cookies / Headers"; setOnClickListener { activity.showAccessSettings() } })
-        root.addView(MaterialButton(requireContext()).apply { text = "سجل التشخيص"; setOnClickListener { activity.showDiagnostics() } })
-        root.addView(MaterialButton(requireContext()).apply {
-            text = "التحقق من تحديث التطبيق"
-            setOnClickListener {
-                isEnabled = false
-                val button = this
-                activity.lifecycleScope.launch {
-                    val current = activity.packageManager.getPackageInfo(activity.packageName, 0).versionName ?: "0"
-                    val update = AutoUpdater(activity).checkForUpdates(current)
-                    button.isEnabled = true
-                    if (update != null) activity.requestAppUpdate(update)
-                }
-            }
+        fun row(a: String, actionA: () -> Unit, b: String, actionB: () -> Unit) {
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            line.addView(button(a, actionA), LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginEnd = dp(6) })
+            line.addView(button(b, actionB), LinearLayout.LayoutParams(0, dp(54), 1f).apply { marginStart = dp(6) })
+            root.addView(line, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        }
+        row("جودة المعاينة", {
+            val selected = heights.indexOf(prefs.getInt("max_height", 0)).coerceAtLeast(0)
+            android.app.AlertDialog.Builder(context).setTitle("الجودة الافتراضية للمعاينة")
+                .setSingleChoiceItems(labels, selected) { dialog, which ->
+                    prefs.edit().putInt("max_height", heights[which]).apply()
+                    dialog.dismiss()
+                    Toast.makeText(context, "تم حفظ الجودة: ${labels[which]}", Toast.LENGTH_SHORT).show()
+                }.setNegativeButton("إغلاق", null).show()
+        }, "Cookies / Headers", { activity.showAccessSettings() })
+        row("سجل التشخيص", { activity.showDiagnostics() }, "البحث عن تحديث", { activity.checkForAppUpdate(showUpToDate = true) })
+        root.addView(TextView(context).apply {
+            text = "تُحدّث محركات الاستخراج تلقائيًا في الخلفية عند الحاجة."
+            textSize = 12f
+            setTextColor(ContextCompat.getColor(context, R.color.text_muted))
+            setPadding(dp(4), dp(6), dp(4), 0)
         })
         return root
     }
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 }
