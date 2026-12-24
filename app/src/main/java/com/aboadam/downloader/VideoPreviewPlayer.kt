@@ -132,7 +132,8 @@ class VideoPreviewPlayer(
             lp.bottomMargin = (48 * context.resources.displayMetrics.density).toInt()
             lp.marginEnd = (8 * context.resources.displayMetrics.density).toInt()
             playerView.addView(row, lp)
-            playerView.setControllerVisibilityListener { visibility -> row.visibility = visibility }
+            val visibilityListener = PlayerView.ControllerVisibilityListener { visibility: Int -> row.visibility = visibility }
+            playerView.setControllerVisibilityListener(visibilityListener)
         }
         controls = row
     }
