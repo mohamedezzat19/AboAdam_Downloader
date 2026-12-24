@@ -85,7 +85,7 @@ class MaterialHomeFragment : Fragment() {
             val j=JSONObject(value);val hj=j.optJSONObject("headers")?:JSONObject()
             val hs=hj.keys().asSequence().associateWith{hj.optString(it)}
             CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)
-        }.getOrNull()}
+        }.getOrNull()}.distinctBy { it.url to it.type }
         if(capturedPageTitle.isBlank()) capturedPageTitle=raw.firstOrNull()?.let { runCatching { JSONObject(it).optString("title") }.getOrNull() }.orEmpty()
         if(capturedThumbnail.isNotBlank()) previewImage?.load(capturedThumbnail) { crossfade(true); placeholder(android.R.drawable.ic_menu_gallery); error(android.R.drawable.ic_menu_report_image) }
         capturedStreamOptions.clear()
@@ -96,31 +96,46 @@ class MaterialHomeFragment : Fragment() {
                 compareBy<CapturedStreamOption> {
                     val path = runCatching { android.net.Uri.parse(it.url).lastPathSegment.orEmpty().lowercase() }.getOrDefault("")
                     when {
-                        path.endsWith(".mp4") -> 0
-                        path.endsWith(".m3u8") -> 1
-                        path.endsWith(".mpd") -> 2
+                        path.endsWith(".mp4") || path.endsWith(".m4v") -> 0
+                        path.endsWith(".m3u8") || it.url.contains("mpegurl", true) -> 1
+                        path.endsWith(".mpd") || it.url.contains("dash+xml", true) -> 2
                         else -> 3
                     }
                 }.thenBy { it.label.length }
             ).firstOrNull()
             previewStreamUrl = capturedVideo?.url
-            // Direct captured MP4/HLS is played as one source; never merge unrelated audio candidates.
+            // Play the captured video stream as-is; do not combine unrelated audio tracks.
             previewAudioUrl = null
             previewHeaders = capturedVideo?.headers ?: emptyMap()
             previewExtractionInProgress=false
             stopShimmer()
             titleView?.text = cleanPreviewTitle(capturedPageTitle, url)
             titleView?.visibility = View.VISIBLE
+            val videoCount = parsed.count { it.type == 1 }
+            val audioCount = parsed.count { it.type == 2 }
+            DownloadDiagnostics.write(requireContext(),
+                "BROWSER_CAPTURE_CLASSIFIED video=$videoCount audio=$audioCount selected=" + if (capturedVideo == null) "none" else "video")
             statusView?.text=if(previewStreamUrl!=null)
-                "المعاينة جاهزة من المتصفح • تم التقاط ${parsed.size} مسار"
-                else "تم التقاط مسارات صوتية • اختر زر الموسيقى لعرض الجودات"
-            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,null)
-        }else if(pendingPreviewError!=null){
+                "المعاينة جاهزة من المتصفح • فيديو: $videoCount • صوت: $audioCount"
+                else "تم التقاط مسارات صوتية فقط • اضغط زر الموسيقى لعرض الخيارات"
+            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank()) {
+                openPreviewPlayer(previewStreamUrl!!,null)
+            } else if (previewStreamUrl.isNullOrBlank()) {
+                pendingPlayback = false
+            }
+        }else{
             previewExtractionInProgress=false
             stopShimmer()
-            titleView?.text="تعذر استخراج الفيديو"
-            statusView?.text="لم يعثر المتصفح المخفي على مسار فيديو صالح"
-            Toast.makeText(requireContext(),pendingPreviewError,Toast.LENGTH_LONG).show()
+            titleView?.text="تعذر العثور على مسار وسائط"
+            titleView?.visibility=View.VISIBLE
+            statusView?.text="المتصفح المخفي لم يلتقط فيديو أو صوتًا صالحًا من الصفحة."
+            if(!pendingPreviewError.isNullOrBlank()) {
+                DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_EMPTY after_preview_error=true")
+                Toast.makeText(requireContext(),pendingPreviewError,Toast.LENGTH_LONG).show()
+            } else {
+                DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_EMPTY")
+            }
+            pendingPlayback=false
         }
     }
 
@@ -607,6 +622,16 @@ class MaterialHomeFragment : Fragment() {
         statusView?.visibility = View.VISIBLE
         activity?.findViewById<View>(R.id.bottomNavigation)?.visibility = View.VISIBLE
         playerView?.visibility = View.GONE
+        val profile = PlatformConfig.resolveProfile(url)
+        val browserFirst = profile.name == "Threads" || profile.name == "TikTok"
+        if (browserFirst) {
+            // These platform URLs are not reliably supported by the bundled yt-dlp build.
+            // Wait for hidden Cast-style browser capture instead of failing on the page URL.
+            DownloadDiagnostics.write(requireContext(),
+                "PREVIEW_ROUTE browser-first profile=" + profile.name + " reason=platform_page_extractor_unavailable")
+            statusView?.text = "جاري التقاط رابط التشغيل من المتصفح المخفي..."
+            return
+        }
         val host = activity as? MainActivity ?: return
         host.previewFormats(url, showSheet = false, onInfo = { info ->
             stopShimmer()
