@@ -52,6 +52,8 @@ class MaterialHomeFragment : Fragment() {
     private var shimmerOverlay: View? = null
     private var shimmerAnimator: ObjectAnimator? = null
     private var hiddenCaptureRequestedFor=""
+    private var hiddenCaptureFinishedFor=""
+    private var pendingPreviewError: String? = null
     private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
 
     private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -67,7 +69,36 @@ class MaterialHomeFragment : Fragment() {
         }
     }
 
-    private val hiddenBrowserResultLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->if(!isAdded||result.resultCode!=android.app.Activity.RESULT_OK)return@registerForActivityResult;val raw=result.data?.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_CAPTURED_ITEMS).orEmpty();val parsed=raw.mapNotNull{value->runCatching{val j=JSONObject(value);val hj=j.optJSONObject("headers")?:JSONObject();val hs=hj.keys().asSequence().associateWith{hj.optString(it)};CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)}.getOrNull()};if(parsed.isNotEmpty()){capturedStreamOptions.clear();capturedStreamOptions.addAll(parsed);statusView?.text="تم التقاط ${parsed.size} مسار إضافي من مشغل الصفحة"}}
+    private val hiddenBrowserResultLauncher=registerForActivityResult(ActivityResultContracts.StartActivityForResult()){result->
+        if(!isAdded)return@registerForActivityResult
+        val url=currentUrl()
+        hiddenCaptureFinishedFor=url
+        val raw=if(result.resultCode==android.app.Activity.RESULT_OK) result.data?.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_CAPTURED_ITEMS).orEmpty() else emptyList()
+        val parsed=raw.mapNotNull{value->runCatching{
+            val j=JSONObject(value);val hj=j.optJSONObject("headers")?:JSONObject()
+            val hs=hj.keys().asSequence().associateWith{hj.optString(it)}
+            CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)
+        }.getOrNull()}
+        capturedStreamOptions.clear()
+        capturedStreamOptions.addAll(parsed)
+        DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_RESULT profile=${PlatformConfig.resolveProfile(url).name} items=${parsed.size}")
+        if(parsed.isNotEmpty()){
+            previewStreamUrl=parsed.firstOrNull{it.type==1}?.url
+            previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
+            previewExtractionInProgress=false
+            pendingPreviewError=null
+            stopShimmer()
+            titleView?.text="فيديو من ${PlatformConfig.resolveProfile(url).name}"
+            statusView?.text="تم التقاط ${parsed.size} مسار من مشغل الصفحة • اضغط أيقونة الفيديو أو الصوت لعرض الجودات"
+            if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,previewAudioUrl)
+        }else if(pendingPreviewError!=null){
+            previewExtractionInProgress=false
+            stopShimmer()
+            titleView?.text="تعذر استخراج الفيديو"
+            statusView?.text="لم يعثر المتصفح المخفي على مسار فيديو صالح"
+            Toast.makeText(requireContext(),pendingPreviewError,Toast.LENGTH_LONG).show()
+        }
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -271,11 +302,13 @@ class MaterialHomeFragment : Fragment() {
 
         fun showFormats(initialTab: Int) {
             val info = latestInfo
-            if (info == null) {
+            if (info != null) {
+                showDownloadOptions(info, initialTab, currentUrl())
+            } else if (capturedStreamOptions.isNotEmpty()) {
+                showCapturedDownloadOptions(initialTab)
+            } else {
                 requestPreview(false)
                 Toast.makeText(context, "جاري استخراج الجودات...", Toast.LENGTH_SHORT).show()
-            } else {
-                showDownloadOptions(info, initialTab, currentUrl())
             }
         }
         videoButton.setOnClickListener { showFormats(1) }
@@ -380,6 +413,24 @@ class MaterialHomeFragment : Fragment() {
         return fallback to null
     }
 
+    private fun showCapturedDownloadOptions(initialTab: Int) {
+        val url=currentUrl()
+        val profile=PlatformConfig.resolveProfile(url)
+        com.aboadam.downloader.ui.DownloadOptionsBottomSheet.show(
+            requireContext(),
+            "فيديو من ${profile.name}",
+            "",
+            "/Download/AboAdamDownloader",
+            emptyList(),
+            emptyList(),
+            initialTab,
+            url,
+            capturedStreamOptions.toList()
+        ) { selectedUrl, format, mode, options ->
+            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
+        }
+    }
+
     private fun showDownloadOptions(info: VideoInfo, initialTab: Int, url: String) {
         val formats = info.formats.orEmpty()
         val videos = formats.filter {
@@ -409,7 +460,17 @@ class MaterialHomeFragment : Fragment() {
     private fun requestPreview(showSheet: Boolean) {
         val url = currentUrl()
         if (url.isBlank()) return
-        if(hiddenCaptureRequestedFor!=url){hiddenCaptureRequestedFor=url;capturedStreamOptions.clear();val capture=Intent(requireContext(),BrowserExtractorActivity::class.java).putExtra(BrowserExtractorActivity.EXTRA_START_URL,url).putExtra(BrowserExtractorActivity.EXTRA_HIDDEN_CAPTURE,true).addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION);hiddenBrowserResultLauncher.launch(capture)}
+        if(hiddenCaptureRequestedFor!=url){
+            hiddenCaptureRequestedFor=url
+            hiddenCaptureFinishedFor=""
+            pendingPreviewError=null
+            capturedStreamOptions.clear()
+            val capture=Intent(requireContext(),BrowserExtractorActivity::class.java)
+                .putExtra(BrowserExtractorActivity.EXTRA_START_URL,url)
+                .putExtra(BrowserExtractorActivity.EXTRA_HIDDEN_CAPTURE,true)
+                .addFlags(Intent.FLAG_ACTIVITY_NO_ANIMATION)
+            hiddenBrowserResultLauncher.launch(capture)
+        }
         if (url == lastRequestedUrl && latestInfo != null) {
             if (showSheet) latestInfo?.let { info ->
                 showDownloadOptions(info, 1, url)
@@ -452,12 +513,18 @@ class MaterialHomeFragment : Fragment() {
             if (pendingPlayback && previewStreamUrl != null) openPreviewPlayer(previewStreamUrl!!, previewAudioUrl)
             if (showSheet) showDownloadOptions(info, 1, url)
         }, onError = { message ->
-            previewExtractionInProgress = false
-            pendingPlayback = false
-            stopShimmer()
-            statusView?.text = "تعذر جلب المعاينة"
-            titleView?.text = "فشل استخراج بيانات الرابط"
-            if (isAdded) Toast.makeText(requireContext(), message, Toast.LENGTH_LONG).show()
+            pendingPreviewError=message
+            pendingPlayback=false
+            if(hiddenCaptureFinishedFor!=url){
+                previewExtractionInProgress=true
+                statusView?.text="محرك الروابط لم يتعرف على المصدر؛ المتصفح المخفي ما زال يلتقط روابط التشغيل والجودات..."
+            }else if(capturedStreamOptions.isEmpty()){
+                previewExtractionInProgress=false
+                stopShimmer()
+                statusView?.text="تعذر جلب المعاينة"
+                titleView?.text="فشل استخراج بيانات الرابط"
+                if(isAdded)Toast.makeText(requireContext(),message,Toast.LENGTH_LONG).show()
+            }
         })
     }
 

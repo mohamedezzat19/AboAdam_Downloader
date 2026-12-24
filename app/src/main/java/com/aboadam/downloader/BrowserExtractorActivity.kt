@@ -138,7 +138,7 @@ class BrowserExtractorActivity : Activity() {
             })
             return
         }
-        if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||isX||host=="threads.net"||host.endsWith(".threads.net")))return
+        if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||isX||host=="threads.net"||host.endsWith(".threads.net")||host=="threads.com"||host.endsWith(".threads.com")))return
         synchronized(quickFallbackPages){if(!quickFallbackPages.add(url))return}
         if(isX){
             pendingSpecialExtractors++
@@ -232,7 +232,7 @@ class BrowserExtractorActivity : Activity() {
         synchronized(lock){items.forEach{item->val h=JSONObject();item.headers.forEach{(k,v)->h.put(k,v)};payload.add(JSONObject().put("url",item.url).put("title",item.title).put("label",item.label).put("type",item.type).put("format",item.format).put("headers",h).toString())}}
         setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload));finish()
     }
-    private fun castCompatibleUserAgent(url:String):String{val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("");val desktop=host=="instagram.com"||host.endsWith(".instagram.com")||host=="threads.net"||host.endsWith(".threads.net")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com");val mobile="Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";return if(desktop)mobile.replace(Regex("\\(Linux; Android [^)]+\\)"),"(Windows NT 10.0; Win64; x64)").replace(" Mobile","") else mobile}
+    private fun castCompatibleUserAgent(url:String):String{val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("");val desktop=host=="instagram.com"||host.endsWith(".instagram.com")||host=="threads.net"||host.endsWith(".threads.net")||host=="threads.com"||host.endsWith(".threads.com")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com");val mobile="Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";return if(desktop)mobile.replace(Regex("\\(Linux; Android [^)]+\\)"),"(Windows NT 10.0; Win64; x64)").replace(" Mobile","") else mobile}
     private fun choose(type:Int){
         val item=synchronized(lock){selected?.takeIf{it.type==type}?:items.firstOrNull{it.type==type}}
         if(item==null){status.text=if(type==1)"لم يتم التقاط فيديو بعد." else "لم يتم التقاط صوت بعد.";return}
