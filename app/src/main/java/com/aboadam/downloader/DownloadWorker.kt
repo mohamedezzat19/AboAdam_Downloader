@@ -28,7 +28,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         setForeground(createForegroundInfo(0, "جاري فحص الرابط..."))
         DownloadDiagnostics.write(applicationContext, "===== JOB START mode=$mode url=${url.substringBefore("?")} [query redacted] =====")
         return try {
-            val output = runDownloaderEngine(url, mode, formatId, extraOptions) { p ->
+            val output = runDownloaderEngine(url, mode, formatId, requestedTitle, extraOptions) { p ->
                 val progressData = Data.Builder().putInt("progress", p.percent)
                     .putString("speed", p.speed.orEmpty()).putString("eta", p.eta.orEmpty())
                     .putString("fragment", p.fragment.orEmpty()).build()
@@ -70,7 +70,7 @@ class DownloadWorker(appContext: Context, params: WorkerParameters) : CoroutineW
         p.eta?.let { append(" • ETA $it") }
     }
 
-    private fun runDownloaderEngine(url: String, mode: String, formatId: String?, extraOptions: Array<String>, onProgress: (DownloadProgress) -> Unit): File {
+    private fun runDownloaderEngine(url: String, mode: String, formatId: String?, requestedTitle: String?, extraOptions: Array<String>, onProgress: (DownloadProgress) -> Unit): File {
         val context = applicationContext
         val outDir = File(context.cacheDir, "dl_${System.currentTimeMillis()}").apply { mkdirs() }
         val youtubeDL = YoutubeDL.getInstance()
