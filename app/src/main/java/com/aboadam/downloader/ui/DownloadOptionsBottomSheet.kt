@@ -78,9 +78,10 @@ object DownloadOptionsBottomSheet {
                     f.ext.orEmpty().uppercase().ifBlank { "AUDIO" })
             }
         }.toMutableList().apply{capturedFormats.filter{it.type==2}.forEach{c->val h=c.headers.flatMap{(k,v)->listOf("--add-headers","$k: $v")};add(FormatChoice(c.label,c.format.ifBlank{"bestaudio/best"},"mp3","من الشبكة","Captured audio","STREAM",c.url,h))}}.sortedByDescending { it.label.filter(Char::isDigit).toIntOrNull() ?: 0 }
+        // Default command must always request the best video together with the best audio.
         val commands = listOf(
+            FormatChoice("أفضل فيديو + أفضل صوت", "bestvideo+bestaudio/best", "video", "تلقائي", "AUTO", "AUTO"),
             FormatChoice("أفضل جودة متاحة", "bv*+ba/b", "video", "تلقائي", "AUTO", "AUTO"),
-            FormatChoice("أفضل فيديو مع الصوت", "bestvideo+bestaudio/best", "video", "تلقائي", "AUTO", "AUTO"),
             FormatChoice("أفضل صوت متاح", "bestaudio/best", "mp3", "تلقائي", "AUTO", "AUTO")
         )
         var selected: FormatChoice? = null

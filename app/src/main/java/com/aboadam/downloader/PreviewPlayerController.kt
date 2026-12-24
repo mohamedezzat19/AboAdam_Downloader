@@ -4,16 +4,19 @@ import android.content.Context
 import android.widget.Toast
 import androidx.media3.ui.PlayerView
 
-class PreviewPlayerController(private val context: Context) {
+class PreviewPlayerController(
+    private val context: Context,
+    private val onSettings: () -> Unit
+) {
     private var previewPlayer: VideoPreviewPlayer? = null
     private var attachedView: PlayerView? = null
 
     fun attach(playerView: PlayerView) {
         attachedView = playerView
         previewPlayer?.release()
-        previewPlayer = VideoPreviewPlayer(context, playerView) { message ->
+        previewPlayer = VideoPreviewPlayer(context, playerView, { message ->
             Toast.makeText(context, message, Toast.LENGTH_LONG).show()
-        }
+        }, onSettings)
     }
 
     fun loadStream(streamUrl: String?, audioUrl: String? = null, capturedHeaders: Map<String, String> = emptyMap()) {
@@ -33,8 +36,8 @@ class PreviewPlayerController(private val context: Context) {
         previewPlayer?.playPreview(streamUrl, audioUrl = audioUrl, headers = headers + capturedHeaders)
     }
 
+    fun setPlaybackSpeed(speed: Float) { previewPlayer?.setPlaybackSpeed(speed) }
     fun pause() { previewPlayer?.pause() }
-
     fun mute() { previewPlayer?.mute() }
 
     fun release() {

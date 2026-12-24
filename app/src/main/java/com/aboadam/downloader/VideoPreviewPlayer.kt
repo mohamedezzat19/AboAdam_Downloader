@@ -1,12 +1,23 @@
 package com.aboadam.downloader
 
+import android.app.Dialog
 import android.content.Context
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.WebSettings
+import android.widget.FrameLayout
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
@@ -19,37 +30,43 @@ import androidx.media3.ui.PlayerView
 
 @OptIn(UnstableApi::class)
 class VideoPreviewPlayer(
-    context: Context,
+    private val context: Context,
     private val playerView: PlayerView,
-    private val onError: (String) -> Unit
+    private val onError: (String) -> Unit,
+    private val onSettings: () -> Unit
 ) {
     private val appContext = context.applicationContext
     private var exoPlayer: ExoPlayer? = null
+    private var controls: View? = null
+    private var fullscreenDialog: Dialog? = null
+    private var muted = false
 
     fun playPreview(
         videoUrl: String,
         audioUrl: String? = null,
         headers: Map<String, String> = emptyMap()
     ) {
-        release()
+        releasePlaybackOnly()
         val userAgent = headers.entries.firstOrNull { it.key.equals("user-agent", true) }?.value
             ?.takeIf { it.isNotBlank() } ?: WebSettings.getDefaultUserAgent(appContext)
         val httpFactory = DefaultHttpDataSource.Factory()
             .setUserAgent(userAgent)
             .setAllowCrossProtocolRedirects(true)
-            .setConnectTimeoutMs(7000)
-            .setReadTimeoutMs(15000)
+            .setConnectTimeoutMs(10000)
+            .setReadTimeoutMs(30000)
             .setDefaultRequestProperties(headers)
         val dataFactory = DefaultDataSource.Factory(appContext, httpFactory)
         val mediaFactory = DefaultMediaSourceFactory(dataFactory)
+        // A larger rebuffer window reduces stalls on variable mobile/CDN connections.
         val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(2500, 15000, 700, 1800)
+            .setBufferDurationsMs(12000, 50000, 2500, 5000)
             .build()
         val player = ExoPlayer.Builder(appContext)
             .setLoadControl(loadControl)
             .setMediaSourceFactory(mediaFactory)
             .build()
         exoPlayer = player
+        muted = false
         player.volume = 1f
         playerView.player = player
         playerView.useController = true
@@ -57,6 +74,7 @@ class VideoPreviewPlayer(
         playerView.setControllerHideOnTouch(true)
         playerView.setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
         playerView.setKeepContentOnPlayerReset(true)
+        installPlayerActions()
 
         val videoSource = mediaFactory.createMediaSource(buildMediaItem(videoUrl, false))
         val finalSource = if (!audioUrl.isNullOrBlank() && audioUrl != videoUrl) {
@@ -77,6 +95,94 @@ class VideoPreviewPlayer(
         player.setMediaSource(finalSource)
         player.prepare()
         player.playWhenReady = true
+    }
+
+    private fun installPlayerActions() {
+        controls?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(6, 5, 6, 5)
+            background = GradientDrawable().apply {
+                setColor(0xB8000000.toInt())
+                cornerRadius = 18f
+                setStroke(1, 0x557FFFFFFF)
+            }
+        }
+        fun action(icon: Int, description: String, click: () -> Unit): ImageButton =
+            ImageButton(context).apply {
+                setImageResource(icon)
+                contentDescription = description
+                setColorFilter(Color.WHITE)
+                scaleType = ImageButton.ScaleType.CENTER_INSIDE
+                background = GradientDrawable().apply {
+                    setColor(Color.TRANSPARENT)
+                    cornerRadius = 12f
+                }
+                setOnClickListener { click() }
+                layoutParams = LinearLayout.LayoutParams(42, 42)
+            }
+        row.addView(action(android.R.drawable.ic_menu_manage, "إعدادات المشغل", onSettings))
+        val muteButton = action(android.R.drawable.ic_lock_silent_mode_off, "كتم الصوت", {}) 
+        muteButton.setOnClickListener {
+            muted = !muted
+            exoPlayer?.volume = if (muted) 0f else 1f
+            muteButton.setImageResource(
+                if (muted) android.R.drawable.ic_lock_silent_mode else android.R.drawable.ic_lock_silent_mode_off
+            )
+            muteButton.contentDescription = if (muted) "إلغاء كتم الصوت" else "كتم الصوت"
+        }
+        row.addView(muteButton)
+        row.addView(action(android.R.drawable.ic_menu_crop, "ملء الشاشة", ::toggleFullscreen))
+        val lp = FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            Gravity.TOP or Gravity.END).apply {
+            topMargin = 8
+            marginEnd = 8
+        }
+        playerView.addView(row, lp)
+        controls = row
+    }
+
+    private fun toggleFullscreen() {
+        if (fullscreenDialog != null) {
+            fullscreenDialog?.dismiss()
+            return
+        }
+        val parent = playerView.parent as? ViewGroup ?: return
+        val oldIndex = parent.indexOfChild(playerView)
+        val oldParams = playerView.layoutParams
+        parent.removeView(playerView)
+        val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        fullscreenDialog = dialog
+        val fullFrame = FrameLayout(context).apply {
+            setBackgroundColor(Color.BLACK)
+            addView(playerView, FrameLayout.LayoutParams(-1, -1))
+        }
+        dialog.setContentView(fullFrame)
+        dialog.window?.apply {
+            setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN)
+            setBackgroundDrawableResource(android.R.color.black)
+            decorView.systemUiVisibility = (
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE or
+                    View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                    View.SYSTEM_UI_FLAG_FULLSCREEN or
+                    View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                )
+        }
+        dialog.setOnDismissListener {
+            (playerView.parent as? ViewGroup)?.removeView(playerView)
+            val index = oldIndex.coerceIn(0, parent.childCount)
+            parent.addView(playerView, index, oldParams)
+            fullscreenDialog = null
+        }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+    }
+
+    fun setPlaybackSpeed(speed: Float) {
+        exoPlayer?.playbackParameters = PlaybackParameters(speed)
     }
 
     private fun buildMediaItem(rawUrl: String, audio: Boolean): MediaItem {
@@ -107,15 +213,25 @@ class VideoPreviewPlayer(
         }
     }
 
-    fun mute() { exoPlayer?.volume = 0f }
+    fun mute() {
+        muted = true
+        exoPlayer?.volume = 0f
+    }
 
-    fun release() {
+    private fun releasePlaybackOnly() {
         exoPlayer?.let {
             it.playWhenReady = false
             it.volume = 0f
             it.release()
         }
         exoPlayer = null
+    }
+
+    fun release() {
+        fullscreenDialog?.dismiss()
+        releasePlaybackOnly()
+        controls?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        controls = null
         playerView.player = null
     }
 }

@@ -61,7 +61,7 @@ class MaterialHomeFragment : Fragment() {
     private var capturedFallbackSheetShownFor = ""
     private val capturedStreamOptions=mutableListOf<CapturedStreamOption>()
     private var previewVideoFormats: List<com.yausername.youtubedl_android.mapper.VideoFormat> = emptyList()
-    private var previewQualityButton: com.google.android.material.button.MaterialButton? = null
+    private var previewAudioFormats: List<com.yausername.youtubedl_android.mapper.VideoFormat> = emptyList()
     private val previewQualityPrefs by lazy { requireContext().getSharedPreferences("preview_quality", Context.MODE_PRIVATE) }
 
     private val browserResultLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -365,23 +365,9 @@ class MaterialHomeFragment : Fragment() {
             setBackgroundColor(0xFF090D16.toInt())
         }
         playerView = player
-        val qualityButton = com.google.android.material.button.MaterialButton(context).apply {
-            text = "جودة المعاينة: تلقائي"
-            textSize = 12f
-            insetTop = 0
-            insetBottom = 0
-            setOnClickListener { showPreviewQualityPicker() }
-        }
-        previewQualityButton = qualityButton
         val playerColumn = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             addView(player, LinearLayout.LayoutParams(-1, dp(210)))
-            addView(qualityButton, LinearLayout.LayoutParams(-1, dp(42)).apply {
-                topMargin = dp(4)
-                leftMargin = dp(8)
-                rightMargin = dp(8)
-                bottomMargin = dp(8)
-            })
         }
         playerCard.addView(playerColumn, ViewGroup.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
         root.addView(playerCard, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
@@ -424,7 +410,7 @@ class MaterialHomeFragment : Fragment() {
             }
         }
         sourceUrlView = source
-        root.addView(source, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
+        playerColumn.addView(source, LinearLayout.LayoutParams(-1, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         previewFrame.setOnClickListener {
             val stream = previewStreamUrl
@@ -538,7 +524,7 @@ class MaterialHomeFragment : Fragment() {
         playerCardView?.bringToFront()
         playerCardView?.requestLayout()
         sourceUrlView?.apply { text = "رابط المصدر: ${currentUrl()}"; visibility = View.VISIBLE }
-        if (playerController == null) playerController = PreviewPlayerController(requireContext())
+        if (playerController == null) playerController = PreviewPlayerController(requireContext()) { showPreviewSettings() }
         playerController?.attach(player)
         playerController?.loadStream(videoUrl, audioUrl, previewHeaders)
         pendingPlayback = false
@@ -547,9 +533,63 @@ class MaterialHomeFragment : Fragment() {
     private fun preferredPreviewHeight(): Int =
         previewQualityPrefs.getInt("max_height", 0).coerceAtLeast(0)
 
-    private fun updatePreviewQualityLabel() {
-        val height = preferredPreviewHeight()
-        previewQualityButton?.text = if (height <= 0) "جودة المعاينة: تلقائي" else "جودة المعاينة: ${height}p"
+    private fun showPreviewSettings() {
+        val items = arrayOf(
+            "جودة الفيديو",
+            "مسار الصوت",
+            "سرعة التشغيل"
+        )
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("إعدادات المشغل")
+            .setItems(items) { _, which ->
+                when (which) {
+                    0 -> showPreviewQualityPicker()
+                    1 -> showPreviewAudioPicker()
+                    2 -> showPreviewSpeedPicker()
+                }
+            }
+            .show()
+    }
+
+    private fun showPreviewAudioPicker() {
+        val choices = mutableListOf<Pair<String, String?>>()
+        choices += "أفضل مسار صوت تلقائي" to null
+        previewAudioFormats.forEach { format ->
+            val label = format.abr.takeIf { it > 0 }?.let { "${it.toInt()} kbps" }
+                ?: format.formatNote ?: format.format ?: "مسار صوت"
+            choices += label to format.url
+        }
+        capturedStreamOptions.filter { it.type == 2 }.forEach {
+            choices += (it.label.ifBlank { "صوت ملتقط من المتصفح" }) to it.url
+        }
+        if (choices.size == 1) {
+            Toast.makeText(requireContext(), "لا توجد مسارات صوت إضافية لهذا الفيديو", Toast.LENGTH_SHORT).show()
+            return
+        }
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("اختيار مسار الصوت")
+            .setItems(choices.map { it.first }.toTypedArray()) { _, index ->
+                val selected = choices[index].second
+                previewAudioUrl = selected ?: latestInfo?.let { info ->
+                    info.formats.orEmpty().filter {
+                        !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) == true && !it.acodec.isNullOrBlank()
+                    }.maxByOrNull { it.abr }?.url
+                }
+                val video = previewStreamUrl
+                if (!video.isNullOrBlank() && playerCardView?.visibility == View.VISIBLE) {
+                    openPreviewPlayer(video, previewAudioUrl)
+                }
+            }
+            .show()
+    }
+
+    private fun showPreviewSpeedPicker() {
+        val speeds = floatArrayOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+        val labels = speeds.map { "${it}x" }.toTypedArray()
+        android.app.AlertDialog.Builder(requireContext())
+            .setTitle("سرعة التشغيل")
+            .setItems(labels) { _, index -> playerController?.setPlaybackSpeed(speeds[index]) }
+            .show()
     }
 
     private fun showPreviewQualityPicker() {
@@ -566,8 +606,7 @@ class MaterialHomeFragment : Fragment() {
             .setSingleChoiceItems(choices.toTypedArray(), checked) { dialog, which ->
                 val selectedHeight = if (which == 0) 0 else available[which - 1]
                 previewQualityPrefs.edit().putInt("max_height", selectedHeight).apply()
-                updatePreviewQualityLabel()
-                val info = latestInfo
+                    val info = latestInfo
                 if (info != null) {
                     val streams = resolvePreviewStreams(info, selectedHeight)
                     previewStreamUrl = streams.first
@@ -588,8 +627,16 @@ class MaterialHomeFragment : Fragment() {
             .filter { !it.url.isNullOrBlank() && it.vcodec?.contains("none", true) != true }
             .sortedWith(compareByDescending<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }
                 .thenByDescending { it.tbr }).toList()
-        val eligible = if (maxHeight > 0) allVideos.filter { it.height <= maxHeight } else allVideos
-        val video = (eligible.ifEmpty { allVideos }).firstOrNull()
+        val video = if (maxHeight <= 0) allVideos.firstOrNull() else {
+            allVideos.firstOrNull { it.height == maxHeight }
+                ?: allVideos.filter { it.height in 1..maxHeight }.maxWithOrNull(
+                    compareBy<com.yausername.youtubedl_android.mapper.VideoFormat> { it.height }.thenBy { it.tbr }
+                )
+                ?: allVideos.minWithOrNull(
+                    compareBy<com.yausername.youtubedl_android.mapper.VideoFormat> { kotlin.math.abs(it.height - maxHeight) }
+                        .thenBy { if (it.height <= maxHeight) 0 else 1 }
+                )
+        }
         if (video != null) {
             val hasAudio = !video.acodec.isNullOrBlank() && video.acodec?.contains("none", true) != true
             if (hasAudio) return video.url to null
@@ -790,8 +837,8 @@ class MaterialHomeFragment : Fragment() {
         playerController = null
         playerView = null
         playerCardView = null
-        previewQualityButton = null
         previewVideoFormats = emptyList()
+        previewAudioFormats = emptyList()
         sourceUrlView = null
         previewHeaders = emptyMap()
         previewImage = null
