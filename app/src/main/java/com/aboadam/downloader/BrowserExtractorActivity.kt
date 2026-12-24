@@ -42,6 +42,7 @@ class BrowserExtractorActivity : Activity() {
     private var webUserAgent=""
     private val quickFallbackPages=HashSet<String>()
     @Volatile private var pageTitle="فيديو من المتصفح"
+    @Volatile private var pageThumbnail=""
     private var selected:MediaItem?=null
     private val hiddenCapture get() = intent.getBooleanExtra(EXTRA_HIDDEN_CAPTURE, false)
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -108,7 +109,7 @@ class BrowserExtractorActivity : Activity() {
     private inner class Bridge{
         @JavascriptInterface fun report(raw:String){
             runCatching{
-                val j=JSONObject(raw);val title=j.optString("title").take(160).ifBlank{pageTitle};val active=j.optString("active")
+                val j=JSONObject(raw);val title=j.optString("title").take(160).ifBlank{pageTitle};val thumbnail=j.optString("thumbnail");if(thumbnail.startsWith("https://")||thumbnail.startsWith("http://"))pageThumbnail=thumbnail;val active=j.optString("active")
                 if(title.isNotBlank())pageTitle=title
                 if(active.isNotBlank()&&isHttp(active))observe(active,headers(emptyMap(),active),title,1)
                 val a=j.optJSONArray("resources")?:return
@@ -230,7 +231,7 @@ class BrowserExtractorActivity : Activity() {
         }
         val payload=ArrayList<String>()
         synchronized(lock){items.forEach{item->val h=JSONObject();item.headers.forEach{(k,v)->h.put(k,v)};payload.add(JSONObject().put("url",item.url).put("title",item.title).put("label",item.label).put("type",item.type).put("format",item.format).put("headers",h).toString())}}
-        setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload));finish()
+        setResult(RESULT_OK,Intent().putStringArrayListExtra(EXTRA_CAPTURED_ITEMS,payload).putExtra("browser_page_title",pageTitle).putExtra("browser_page_thumbnail",pageThumbnail));finish()
     }
     private fun castCompatibleUserAgent(url:String):String{val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("");val desktop=host=="instagram.com"||host.endsWith(".instagram.com")||host=="threads.net"||host.endsWith(".threads.net")||host=="threads.com"||host.endsWith(".threads.com")||host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com");val mobile="Mozilla/5.0 (Linux; Android 14; Mobile; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.6478.122 Mobile Safari/537.36";return if(desktop)mobile.replace(Regex("\\(Linux; Android [^)]+\\)"),"(Windows NT 10.0; Win64; x64)").replace(" Mobile","") else mobile}
     private fun choose(type:Int){
@@ -259,10 +260,11 @@ class BrowserExtractorActivity : Activity() {
               if(window.__aboAdamCaptureInstalled)return;window.__aboAdamCaptureInstalled=true;
               function scan(){try{
                 var v=document.querySelector('video');var title=(document.querySelector('meta[property="og:title"]')||{}).content||document.title||'';
+                var thumbnail=(document.querySelector('meta[property="og:image"]')||document.querySelector('meta[name="twitter:image"]')||{}).content||'';
                 var resources=performance.getEntriesByType('resource').map(function(x){return x.name;})
                   .filter(function(u){return /\\.(mp4|m4v|m3u8|mpd|webm|mov|m4a|mp3|aac)([?#]|$)|videoplayback|mime_type=(video|audio)/i.test(u);}).slice(-60);
                 var active=v?(v.currentSrc||v.src||''):'';
-                if(window.AboAdamBridge)window.AboAdamBridge.report(JSON.stringify({title:title,active:active,resources:resources}));
+                if(window.AboAdamBridge)window.AboAdamBridge.report(JSON.stringify({title:title,thumbnail:thumbnail,active:active,resources:resources}));
               }catch(e){}}
               scan();setInterval(scan,1400);
             })();

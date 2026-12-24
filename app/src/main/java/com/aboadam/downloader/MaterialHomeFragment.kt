@@ -38,6 +38,7 @@ class MaterialHomeFragment : Fragment() {
     private var pendingPreview: Runnable? = null
     private var lastRequestedUrl: String = ""
     private var latestInfo: VideoInfo? = null
+    private var capturedPageTitle: String = ""
     private var playerController: PreviewPlayerController? = null
     private var playerView: PlayerView? = null
     private var previewImage: ImageView? = null
@@ -65,7 +66,7 @@ class MaterialHomeFragment : Fragment() {
                 val mode = data.getStringExtra(BrowserExtractorActivity.EXTRA_MODE) ?: "video"
                 val format = data.getStringExtra(BrowserExtractorActivity.EXTRA_FORMAT)
                 val options = data.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_OPTIONS)?.toTypedArray() ?: emptyArray()
-                (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
+                (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, data.getStringExtra(BrowserExtractorActivity.EXTRA_TITLE))
             }
         }
     }
@@ -75,11 +76,15 @@ class MaterialHomeFragment : Fragment() {
         val url=currentUrl()
         hiddenCaptureFinishedFor=url
         val raw=if(result.resultCode==android.app.Activity.RESULT_OK) result.data?.getStringArrayListExtra(BrowserExtractorActivity.EXTRA_CAPTURED_ITEMS).orEmpty() else emptyList()
+        capturedPageTitle=result.data?.getStringExtra("browser_page_title").orEmpty()
+        val capturedThumbnail=result.data?.getStringExtra("browser_page_thumbnail").orEmpty()
         val parsed=raw.mapNotNull{value->runCatching{
             val j=JSONObject(value);val hj=j.optJSONObject("headers")?:JSONObject()
             val hs=hj.keys().asSequence().associateWith{hj.optString(it)}
             CapturedStreamOption(j.getString("url"),j.optString("label","Captured stream"),j.optInt("type",1),j.optString("format","best"),hs)
         }.getOrNull()}
+        if(capturedPageTitle.isBlank()) capturedPageTitle=raw.firstOrNull()?.let { runCatching { JSONObject(it).optString("title") }.getOrNull() }.orEmpty()
+        if(capturedThumbnail.isNotBlank()) previewImage?.load(capturedThumbnail) { crossfade(true); placeholder(android.R.drawable.ic_menu_gallery); error(android.R.drawable.ic_menu_report_image) }
         capturedStreamOptions.clear()
         capturedStreamOptions.addAll(parsed)
         DownloadDiagnostics.write(requireContext(),"BROWSER_CAPTURE_RESULT profile=${PlatformConfig.resolveProfile(url).name} items=${parsed.size}")
@@ -88,7 +93,7 @@ class MaterialHomeFragment : Fragment() {
             previewAudioUrl=parsed.firstOrNull{it.type==2}?.url
             previewExtractionInProgress=false
             stopShimmer()
-            titleView?.text="فيديو من ${PlatformConfig.resolveProfile(url).name}"
+            titleView?.text=capturedPageTitle.ifBlank { "فيديو من ${PlatformConfig.resolveProfile(url).name}" }
             statusView?.text="تم التقاط ${parsed.size} مسار من مشغل الصفحة • اضغط أيقونة الفيديو أو الصوت لعرض الجودات"
             if(pendingPlayback&&!previewStreamUrl.isNullOrBlank())openPreviewPlayer(previewStreamUrl!!,previewAudioUrl)
             showCapturedFallbackSheetIfNeeded()
@@ -436,7 +441,7 @@ class MaterialHomeFragment : Fragment() {
         val profile=PlatformConfig.resolveProfile(url)
         com.aboadam.downloader.ui.DownloadOptionsBottomSheet.show(
             requireContext(),
-            "فيديو من ${profile.name}",
+            capturedPageTitle.ifBlank { "فيديو من ${profile.name}" },
             "",
             "/Download/AboAdamDownloader",
             emptyList(),
@@ -445,7 +450,7 @@ class MaterialHomeFragment : Fragment() {
             url,
             capturedStreamOptions.toList()
         ) { selectedUrl, format, mode, options ->
-            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
+            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, capturedPageTitle)
         }
     }
 
@@ -469,7 +474,7 @@ class MaterialHomeFragment : Fragment() {
             url,
             capturedStreamOptions.toList()
         ) { selectedUrl, format, mode, options ->
-            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options)
+            (activity as? MainActivity)?.startDownload(selectedUrl, mode, format, options, info.title)
         }
     }
 
@@ -517,6 +522,7 @@ class MaterialHomeFragment : Fragment() {
             val streams = resolvePreviewStreams(info)
             previewStreamUrl = streams.first
             previewAudioUrl = streams.second
+            capturedPageTitle = info.title.orEmpty()
             titleView?.text = info.title.orEmpty().ifBlank { "معاينة الفيديو" }
             statusView?.text = if (previewStreamUrl != null) "تم العثور على ${info.formats.orEmpty().size} صيغة • اضغط على البطاقة للتشغيل" else "تم استخراج البيانات، لكن المصدر لم يوفر رابط معاينة مباشر."
             val imageUrl = info.thumbnail
