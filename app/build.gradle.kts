@@ -9,8 +9,8 @@ android {
         applicationId = "com.aboadam.downloader"
         minSdk = 24
         targetSdk = 35
-        versionCode = 24
-        versionName = "1.1.22"
+        versionCode = 25
+        versionName = "1.1.23"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
     }
     packaging { jniLibs { useLegacyPackaging = true } }
@@ -57,6 +57,7 @@ dependencies {
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("androidx.media3:media3-datasource-okhttp:1.4.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     implementation("com.google.android.material:material:1.12.0")
     implementation("io.coil-kt:coil:2.7.0")

@@ -120,6 +120,24 @@ class BrowserExtractorActivity : Activity() {
     private fun runQuickFallback(url:String){
         val host=runCatching{Uri.parse(url).host.orEmpty().lowercase(Locale.ROOT)}.getOrDefault("")
         val isX = host=="x.com"||host.endsWith(".x.com")||host=="twitter.com"||host.endsWith(".twitter.com")
+        val isYouTube = host=="youtube.com"||host.endsWith(".youtube.com")||host=="youtu.be"||host.endsWith(".youtu.be")
+        if(isYouTube){
+            synchronized(quickFallbackPages){if(!quickFallbackPages.add(url))return}
+            pendingSpecialExtractors++
+            val pageCookies=runCatching{CookieManager.getInstance().getCookie(url)}.getOrNull()
+            YoutubePageQualityExtractor.extract(url,pageCookies,object:YoutubePageQualityExtractor.Callback{
+                override fun onResult(videos:List<YoutubePageQualityExtractor.Variant>,audios:List<YoutubePageQualityExtractor.Variant>,title:String,error:String?){
+                    val ua=YoutubePageQualityExtractor.streamUserAgent()
+                    val mediaHeaders=linkedMapOf("user-agent" to ua,"referer" to "https://www.youtube.com/","origin" to "https://www.youtube.com")
+                    if(!pageCookies.isNullOrBlank())mediaHeaders["cookie"]=pageCookies
+                    videos.forEach{v->add(v.url,title.ifBlank{pageTitle},"YouTube • "+v.label,1,"best",mediaHeaders)}
+                    audios.forEach{a->add(a.url,title.ifBlank{pageTitle},"YouTube • صوت "+a.label,2,"bestaudio/best",mediaHeaders)}
+                    pendingSpecialExtractors=(pendingSpecialExtractors-1).coerceAtLeast(0)
+                    if(hiddenCapture)scheduleHiddenFinish()
+                }
+            })
+            return
+        }
         if(!(host=="tiktok.com"||host.endsWith(".tiktok.com")||host=="facebook.com"||host.endsWith(".facebook.com")||host=="instagram.com"||host.endsWith(".instagram.com")||isX||host=="threads.net"||host.endsWith(".threads.net")))return
         synchronized(quickFallbackPages){if(!quickFallbackPages.add(url))return}
         if(isX){
