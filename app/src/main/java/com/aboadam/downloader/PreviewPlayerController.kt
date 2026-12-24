@@ -35,6 +35,8 @@ class PreviewPlayerController(private val context: Context) {
 
     fun pause() { previewPlayer?.pause() }
 
+    fun mute() { previewPlayer?.mute() }
+
     fun release() {
         previewPlayer?.release()
         previewPlayer = null
