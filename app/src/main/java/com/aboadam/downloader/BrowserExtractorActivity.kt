@@ -213,8 +213,19 @@ class BrowserExtractorActivity : Activity() {
             };return
         }
         executor.execute{
-            val type=if(forced!=0)forced else if(l.matches(Regex(".*\\.(m4a|mp3|aac|opus)([?#].*)?$")))2 else {
-                val inspected=Mp4TrackInspector.inspect(u,h);if(inspected==0)1 else inspected
+            // YouTube's signed videoplayback URLs often have no file extension. Trust
+            // the explicit MIME query parameter before probing the remote stream; probing
+            // segmented/range URLs can otherwise mislabel video-only tracks as audio.
+            val queryMime=runCatching{
+                val uri=Uri.parse(u)
+                (uri.getQueryParameter("mime_type") ?: uri.getQueryParameter("mime")).orEmpty().lowercase(Locale.ROOT)
+            }.getOrDefault("")
+            val type=when{
+                forced!=0->forced
+                queryMime.startsWith("video/")->1
+                queryMime.startsWith("audio/")->2
+                l.matches(Regex(".*\\.(m4a|mp3|aac|opus)([?#].*)?$"))->2
+                else->{val inspected=Mp4TrackInspector.inspect(u,h);if(inspected==0)1 else inspected}
             }
             add(u,title,if(type==2)"مسار صوت مباشر" else "فيديو مباشر",type,if(type==2)"bestaudio/best" else "best",h)
         }
