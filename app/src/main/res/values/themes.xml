@@ -9,6 +9,25 @@
         <item name="colorSecondary">@color/accent_blue</item>
         <item name="android:windowBackground">@color/bg_dark</item>
         <item name="android:windowActionModeOverlay">true</item>
+        <item name="materialButtonStyle">@style/Widget.AboAdamDownloader.Button</item>
+    </style>
+
+    <style name="Widget.AboAdamDownloader.Button" parent="Widget.Material3.Button">
+        <item name="android:textSize">12sp</item>
+        <item name="android:maxLines">1</item>
+        <item name="android:ellipsize">end</item>
+        <item name="android:gravity">center</item>
+        <item name="android:autoSizeTextType">uniform</item>
+        <item name="android:autoSizeMinTextSize">10sp</item>
+        <item name="android:autoSizeMaxTextSize">12sp</item>
+        <item name="android:autoSizeStepGranularity">1sp</item>
+        <item name="android:minHeight">40dp</item>
+        <item name="android:paddingStart">10dp</item>
+        <item name="android:paddingEnd">10dp</item>
+    </style>
+    <style name="TextAppearance.AboAdamDownloader.BottomNavigation" parent="TextAppearance.Material3.LabelSmall">
+        <item name="android:textSize">10sp</item>
+        <item name="android:includeFontPadding">false</item>
     </style>
     <style name="Theme.AboAdamDownloader.HiddenCapture" parent="Theme.AboAdamDownloader">
         <item name="android:windowIsTranslucent">true</item>
