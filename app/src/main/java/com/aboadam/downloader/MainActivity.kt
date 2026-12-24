@@ -169,7 +169,7 @@ class MainActivity : AppCompatActivity() {
             if (update != null) requestAppUpdate(update)
             else if (showUpToDate) AlertDialog.Builder(this@MainActivity)
                 .setTitle("البحث عن تحديثات")
-                .setMessage("الإصدار الحالي: $current\\nلا يوجد إصدار أحدث متاح حاليًا.")
+                .setMessage("الإصدار الحالي: $current\nلا يوجد إصدار أحدث متاح حاليًا.")
                 .setPositiveButton("حسنًا", null).show()
         }
     }
@@ -179,7 +179,7 @@ class MainActivity : AppCompatActivity() {
         appUpdateDialogVersion = update.latestVersion
         AlertDialog.Builder(this)
             .setTitle("يتوفر تحديث جديد")
-            .setMessage("الإصدار الحالي: ${update.currentVersion}\\nالإصدار الجديد: ${update.latestVersion}\\n\\n${update.changelog.take(700)}\\n\\nهل تريد تنزيل التحديث الآن؟")
+            .setMessage("الإصدار الحالي: ${update.currentVersion}\nالإصدار الجديد: ${update.latestVersion}\n\n${update.changelog.take(700)}\n\nهل تريد تنزيل التحديث الآن؟")
             .setPositiveButton("موافق") { _, _ ->
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                     ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
