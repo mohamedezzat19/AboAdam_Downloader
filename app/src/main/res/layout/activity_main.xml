@@ -24,8 +24,9 @@
             android:layoutDirection="ltr"
             android:layout_width="match_parent"
             android:layout_height="58dp"
-            android:layout_marginHorizontal="18dp"
-            android:gravity="center_vertical|center_horizontal"
+            android:layout_marginStart="18dp"
+            android:layout_marginEnd="18dp"
+            android:gravity="start|center_vertical"
             android:orientation="horizontal">
 
             <TextView
